@@ -190,15 +190,32 @@ def export_class_report(
     style_r6_r = _snapshot_style(sheet.cell(6, 8))
     style_r6_sum = _snapshot_style(sheet.cell(6, 13))
 
-    col_widths = {
-        col_idx: sheet.column_dimensions[get_column_letter(col_idx)].width
-        for col_idx in range(7, 16)
-    }
+    # Expand grouped XML <col min="7" max="12" width="..."/> definitions so every
+    # column in the range captures the real template width (not openpyxl default 13.0).
+    col_widths: dict[int, float] = {}
+    for dim in list(sheet.column_dimensions.values()):
+        if dim.width is None:
+            continue
+        start_col = dim.min or 1
+        end_col = dim.max or start_col
+        for col_idx in range(start_col, end_col + 1):
+            if 7 <= col_idx <= 15:
+                col_widths[col_idx] = float(dim.width)
+
+    # Clear stale grouped column dimensions from G onward before assigning exact widths.
+    for key in list(sheet.column_dimensions.keys()):
+        dim = sheet.column_dimensions[key]
+        if (dim.min or 0) >= 7:
+            del sheet.column_dimensions[key]
 
     def _set_col_width(target_col: int, template_col: int) -> None:
         width = col_widths.get(template_col)
         if width is not None:
-            sheet.column_dimensions[get_column_letter(target_col)].width = width
+            target_letter = get_column_letter(target_col)
+            target_dim = sheet.column_dimensions[target_letter]
+            target_dim.min = target_col
+            target_dim.max = target_col
+            target_dim.width = width
 
     # Remove old dynamic merges so we can re-merge exact course pairs and title banners.
     for rng in list(sheet.merged_cells.ranges):

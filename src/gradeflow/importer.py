@@ -398,7 +398,15 @@ def apply_import_plan(conn: sqlite3.Connection, resolved: ResolvedPlan) -> Impor
             sheet = plan.files_to_import[pending.sheet_index]
             batch_id = batch_ids[pending.sheet_index]
             row = pending.row
-            upsert_student(conn, row.student_id, row.full_name, source_priority=10)
+            upsert_student(
+                conn,
+                row.student_id,
+                row.full_name,
+                group_no=row.group_no,
+                class_label=row.class_label,
+                cohort=row.cohort,
+                source_priority=10,
+            )
             insert_exam_record(
                 conn,
                 batch_id=batch_id,
@@ -442,7 +450,15 @@ def apply_import_plan(conn: sqlite3.Connection, resolved: ResolvedPlan) -> Impor
             sheet = plan.files_to_import[conflict.incoming_sheet_index]
             batch_id = batch_ids[conflict.incoming_sheet_index]
             row = conflict.incoming_row
-            upsert_student(conn, row.student_id, row.full_name, source_priority=10)
+            upsert_student(
+                conn,
+                row.student_id,
+                row.full_name,
+                group_no=row.group_no,
+                class_label=row.class_label,
+                cohort=row.cohort,
+                source_priority=10,
+            )
             insert_exam_record(
                 conn,
                 batch_id=batch_id,

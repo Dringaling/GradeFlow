@@ -47,6 +47,9 @@ class ParsedExamRow:
     letter_grade: str | None
     status: str
     note: str | None
+    cohort: str | None = None
+    class_label: str | None = None
+    group_no: str | None = None
 
 
 @dataclass(frozen=True)
@@ -139,6 +142,9 @@ def _detect_columns(header_cells: list[str]) -> dict[str, int | Decimal | None]:
     col_map: dict[str, int | Decimal | None] = {
         "student_id": None,
         "full_name": None,
+        "cohort": None,
+        "class_label": None,
+        "group_no": None,
         "score_hp": None,
         "score_ck": None,
         "score_th": None,
@@ -156,6 +162,12 @@ def _detect_columns(header_cells: list[str]) -> dict[str, int | Decimal | None]:
             col_map["student_id"] = idx
         elif col_map["full_name"] is None and ("ho va ten" in norm or norm == "ho ten"):
             col_map["full_name"] = idx
+        elif col_map["cohort"] is None and norm in ("khoa", "cohort"):
+            col_map["cohort"] = idx
+        elif col_map["class_label"] is None and norm == "lop":
+            col_map["class_label"] = idx
+        elif col_map["group_no"] is None and norm in ("to", "nhom", "group"):
+            col_map["group_no"] = idx
         elif "diem hp (bac)" in norm or ("bac" in norm and "diem" in norm):
             col_map["letter_grade"] = idx
         elif col_map["score_hp"] is None and ("diem hp" in norm or "diem hoc phan" in norm):
@@ -375,6 +387,25 @@ def parse_score_sheet(
                     )
                 )
 
+        cohort_idx = col_map["cohort"]
+        cohort = (
+            clean_cell_text(row_values[int(cohort_idx)])
+            if cohort_idx is not None and int(cohort_idx) < len(row_values)
+            else ""
+        ) or None
+        class_idx = col_map["class_label"]
+        class_label = (
+            clean_cell_text(row_values[int(class_idx)])
+            if class_idx is not None and int(class_idx) < len(row_values)
+            else ""
+        ) or None
+        group_idx = col_map["group_no"]
+        group_no = (
+            clean_cell_text(row_values[int(group_idx)])
+            if group_idx is not None and int(group_idx) < len(row_values)
+            else ""
+        ) or None
+
         records.append(
             ParsedExamRow(
                 student_id=student_id,
@@ -386,6 +417,9 @@ def parse_score_sheet(
                 letter_grade=letter_grade,
                 status=status,
                 note=note_text,
+                cohort=cohort,
+                class_label=class_label,
+                group_no=group_no,
             )
         )
 
