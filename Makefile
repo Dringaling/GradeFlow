@@ -1,14 +1,16 @@
-.PHONY: help install sync fetch-vendor fetch-vendor-force test run all import extract check export clean-cache
+.PHONY: help install sync fetch-vendor fetch-vendor-force test run all import extract check export release clean-cache
 
 CLASS ?= XNTHK3
 MODE ?= values
+TAG ?=
 
 help:
 	@echo "GradeFlow shortcuts:"
 	@echo "  make sync               - Sync Python environment and dependencies with uv"
 	@echo "  make fetch-vendor       - Download and verify pinned fzf/gum binaries"
 	@echo "  make fetch-vendor-force - Re-download pinned fzf/gum binaries"
-	@echo "  make install            - Sync Python environment and fetch vendor binaries"
+	@echo "  make install            - Sync Python env, fetch vendor binaries, symlink gradeflow"
+	@echo "  make release TAG=vX.Y.Z - Validate, run tests, tag and push release"
 	@echo "  make test               - Run full pytest suite"
 	@echo "  make run                - Launch interactive gradeflow menu"
 	@echo "  make all CLASS=... MODE=values|formula - Run full A-Z workflow"
@@ -26,7 +28,11 @@ fetch-vendor:
 fetch-vendor-force:
 	python3 scripts/fetch_vendor.py --force
 
-install: sync fetch-vendor
+install:
+	./install.sh
+
+release:
+	./scripts/release.sh "$(TAG)"
 
 test:
 	uv run pytest -v
