@@ -178,45 +178,55 @@ def export_class_report(
         for col_idx in range(7, max(sheet.max_column, 15) + 1):
             sheet.cell(row_idx, col_idx).value = None
 
-    course_order = [
-        *[(code, "hk1") for code in class_cfg.hk1],
-        *[(code, "hk2") for code in class_cfg.hk2],
-        *[(code, "no_gpa") for code in class_cfg.no_gpa],
+    # Keep at least one blank 2-column placeholder pair per empty group so
+    # summary headers (hk1_header, hk2_header, year_header) never shift left.
+    course_order: list[tuple[str | None, str]] = [
+        *([(code, "hk1") for code in class_cfg.hk1] or [(None, "hk1")]),
+        *([(code, "hk2") for code in class_cfg.hk2] or [(None, "hk2")]),
+        *([(code, "no_gpa") for code in class_cfg.no_gpa] or [(None, "no_gpa")]),
     ]
 
     col_cursor = 7
-    hk1_start_col = col_cursor
-    hk1_end_col = col_cursor - 1
+    hk1_start_col: int | None = None
+    hk1_end_col: int | None = None
     hk2_start_col: int | None = None
     hk2_end_col: int | None = None
     course_columns: dict[str, tuple[int, int]] = {}
 
     for code, group in course_order:
         left_col, right_col = col_cursor, col_cursor + 1
-        course_columns[code] = (left_col, right_col)
+        if code is not None:
+            course_columns[code] = (left_col, right_col)
 
         if group == "hk1":
             _copy_style(style_hk1_l, sheet.cell(4, left_col))
             _copy_style(style_hk1_r, sheet.cell(4, right_col))
-            hk1_end_col = right_col
+            if code is not None:
+                if hk1_start_col is None:
+                    hk1_start_col = left_col
+                hk1_end_col = right_col
         elif group == "hk2":
             _copy_style(style_hk2_l, sheet.cell(4, left_col))
             _copy_style(style_hk2_r, sheet.cell(4, right_col))
-            if hk2_start_col is None:
-                hk2_start_col = left_col
-            hk2_end_col = right_col
+            if code is not None:
+                if hk2_start_col is None:
+                    hk2_start_col = left_col
+                hk2_end_col = right_col
         else:
             _copy_style(style_ng_l, sheet.cell(4, left_col))
             _copy_style(style_ng_r, sheet.cell(4, right_col))
 
-        sheet.cell(4, left_col, report.course_labels.get(code, code))
+        header_value = report.course_labels.get(code, code) if code is not None else None
+        sheet.cell(4, left_col, header_value)
         sheet.merge_cells(start_row=4, start_column=left_col, end_row=4, end_column=right_col)
 
         # Row 5 credits MUST sit in the RIGHT column so SUMPRODUCT ignores left-column text.
-        if group != "no_gpa":
+        if code is not None and group != "no_gpa":
             credit_val = report.course_credits[code]
             right_credit_cell = sheet.cell(5, right_col, _decimal_to_excel_number(credit_val))
             _copy_style(style_r5_hk1_r, right_credit_cell)
+        else:
+            _copy_style(style_r5_hk1_r, sheet.cell(5, right_col))
 
         col_cursor += 2
 
@@ -243,7 +253,7 @@ def export_class_report(
     year_sum_letter = get_column_letter(sum_year_col)
 
     if value_mode == "formula":
-        if hk1_end_col >= hk1_start_col:
+        if hk1_start_col is not None and hk1_end_col is not None:
             sheet.cell(5, sum_hk1_col, f"=SUM({get_column_letter(hk1_start_col)}5:{get_column_letter(hk1_end_col)}5)")
         else:
             sheet.cell(5, sum_hk1_col, 0)
@@ -264,8 +274,15 @@ def export_class_report(
             c = sheet.cell(row_num, col_idx, val)
             _copy_style(style_r6_base[col_idx - 1], c)
 
+        student_col_cursor = 7
         for code, _group in course_order:
-            left_col, right_col = course_columns[code]
+            left_col, right_col = student_col_cursor, student_col_cursor + 1
+            student_col_cursor += 2
+            if code is None:
+                _copy_style(style_r6_l, sheet.cell(row_num, left_col, None))
+                _copy_style(style_r6_r, sheet.cell(row_num, right_col, None))
+                continue
+
             course_cell = stu.course_cells[code]
 
             left_c = sheet.cell(row_num, left_col, course_cell.history_text or None)
@@ -282,7 +299,7 @@ def export_class_report(
                 _copy_style(style_r6_r, right_c)
 
         if value_mode == "formula":
-            if hk1_end_col >= hk1_start_col:
+            if hk1_start_col is not None and hk1_end_col is not None:
                 l_let, r_let = get_column_letter(hk1_start_col), get_column_letter(hk1_end_col)
                 hk1_val: object = f'=IFERROR(SUMPRODUCT({l_let}{row_num}:{r_let}{row_num},{l_let}5:{r_let}5)/{hk1_sum_letter}5,"")'
             else:
@@ -292,9 +309,10 @@ def export_class_report(
                 hk2_val: object = f'=IFERROR(SUMPRODUCT({l_let}{row_num}:{r_let}{row_num},{l_let}5:{r_let}5)/{hk2_sum_letter}5,"")'
             else:
                 hk2_val = ""
+            year_start = hk1_start_col if hk1_start_col is not None else hk2_start_col
             year_end = hk2_end_col if hk2_end_col is not None else hk1_end_col
-            if year_end >= hk1_start_col:
-                l_let, r_let = get_column_letter(hk1_start_col), get_column_letter(year_end)
+            if year_start is not None and year_end is not None:
+                l_let, r_let = get_column_letter(year_start), get_column_letter(year_end)
                 year_val: object = f'=IFERROR(SUMPRODUCT({l_let}{row_num}:{r_let}{row_num},{l_let}5:{r_let}5)/{year_sum_letter}5,"")'
             else:
                 year_val = ""
