@@ -34,7 +34,10 @@ make test
 echo "[2/3] Tạo annotated tag '$TAG'..."
 git tag -a "$TAG" -m "Release $TAG"
 
-echo "[3/3] Đẩy tag '$TAG' lên origin để kích hoạt GitHub Actions release..."
+echo "[3/4] Đẩy commit hiện tại lên origin..."
+git push origin HEAD
+
+echo "[4/4] Đẩy tag '$TAG' lên origin để kích hoạt GitHub Actions release..."
 git push origin "$TAG"
 
 echo "[Hoàn tất] Đã phát hành tag '$TAG'."
