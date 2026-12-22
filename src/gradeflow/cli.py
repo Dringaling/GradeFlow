@@ -350,13 +350,18 @@ def handle_all(
     mode_override: str | None = None,
     root_dir: Path | None = None,
 ) -> int:
-    """Run the full end-to-end workflow: import -> extract-example -> check -> export."""
+    """Run the full end-to-end workflow from a clean SQLite DB rebuilt from input/."""
+    base_dir = root_dir if root_dir is not None else Path.cwd()
+    rules = load_rules_config(base_dir / "config" / "rules.toml")
+    db_path = resolve_db_path(rules, class_key, root_dir=base_dir)
+    for target in (db_path, Path(f"{db_path}-wal"), Path(f"{db_path}-shm")):
+        if target.exists():
+            target.unlink()
+
     rc = handle_import(class_key=class_key, root_dir=root_dir)
     if rc != 0:
         return rc
     # Missing output_example/ is optional in the end-to-end workflow.
-    base_dir = root_dir if root_dir is not None else Path.cwd()
-    rules = load_rules_config(base_dir / "config" / "rules.toml")
     example_dir = base_dir / rules.paths.input_dir / class_key / rules.output_example.subdir_name
     if example_dir.is_dir():
         handle_extract_example(class_key=class_key, root_dir=root_dir)
