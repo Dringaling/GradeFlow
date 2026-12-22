@@ -10,9 +10,9 @@ year_header = "Cả năm 1"
 
 [curriculum]
 # 8 môn HK1 (tổng 20 ĐVHT) theo file mẫu BangdiemXNK2TH.xlsx
-hk1 = ["PHIL01", "ENG01", "LABSAFE", "BASICLAB", "ANAT_LT", "ANAT_TH", "GENB03", "CHEM01"]
+hk1 = ["PHYL00", "ENG01", "LABSAFE", "BASICLAB", "ANAT_LT", "ANAT_TH", "GENB03", "CHEM01"]
 # 6 môn HK2 tính TBC (tổng 13 ĐVHT) theo file mẫu BangdiemXNK2TH.xlsx
-hk2 = ["IT01", "ENG02", "ECON01", "HISTO", "BIOPHY", "PHYL00"]
+hk2 = ["IT01", "ENG02", "ECON01", "HISTO", "BIOPHY", "PHYSIO"]
 # 1 môn Đ/KĐ (không tính TBC)
 no_gpa = ["GDTC12"]
 

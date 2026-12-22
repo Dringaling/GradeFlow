@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 import sqlite3
 
-from gradeflow.config import CourseEntry
+from gradeflow.config import CourseEntry, load_courses_catalog, save_courses_catalog
 from gradeflow.db import (
     deactivate_exam_record,
     get_active_exam_records,
@@ -20,6 +21,7 @@ from gradeflow.db import (
 )
 from gradeflow.errors import ImportError_, UserCancelledError
 from gradeflow.messages import importer as importer_messages
+from gradeflow.parsers import normalize_match_key
 from gradeflow.parsers.roster import RosterStudent
 from gradeflow.parsers.score_sheet import ParsedExamRow, ParsedScoreSheet
 
@@ -110,6 +112,56 @@ class ImportSummary:
 
 
 ConflictResolver = Callable[[list[ConflictItem]], dict[str, str] | None]
+
+
+def sync_courses_catalog_from_sheets(
+    catalog_path: Path,
+    parsed_sheets: list[ParsedScoreSheet],
+) -> tuple[dict[str, CourseEntry], list[str]]:
+    """Sync course codes and official names from authoritative input sheets into courses.toml.
+
+    Input:
+        catalog_path: Path to config/courses.toml.
+        parsed_sheets: Parsed score sheets whose course_code and official_name are authoritative.
+    Output:
+        Tuple of (updated_catalog_dict, list_of_vietnamese_change_messages).
+    """
+    catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
+    changes: list[str] = []
+
+    for sheet in parsed_sheets:
+        code = sheet.course_code.strip()
+        sheet_name = sheet.official_name.strip()
+        if not code or not sheet_name:
+            continue
+
+        if code not in catalog:
+            catalog[code] = CourseEntry(
+                course_code=code,
+                official_name=sheet_name,
+                display_name=sheet_name,
+                aliases=[sheet_name],
+                credits=None,
+                score_type=sheet.score_type,
+                is_gpa_counted=(sheet.score_type == "numeric"),
+            )
+            changes.append(f"Đã thêm môn mới '{code}' ({sheet_name}) vào courses.toml từ input.")
+            continue
+
+        entry = catalog[code]
+        if normalize_match_key(entry.official_name) != normalize_match_key(sheet_name):
+            old_name = entry.official_name
+            entry.official_name = sheet_name
+            entry.display_name = sheet_name
+            if all(normalize_match_key(a) != normalize_match_key(sheet_name) for a in entry.aliases):
+                entry.aliases.append(sheet_name)
+            changes.append(
+                f"Đã cập nhật tên môn '{code}' theo input: '{old_name}' -> '{sheet_name}'."
+            )
+
+    if changes:
+        save_courses_catalog(catalog_path, catalog)
+    return catalog, changes
 
 
 def _format_score_or_status(score_value: float | None, status: str) -> str:

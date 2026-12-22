@@ -30,6 +30,7 @@ from gradeflow.importer import (
     apply_import_plan,
     detect_conflicts,
     resolve_conflicts,
+    sync_courses_catalog_from_sheets,
 )
 from gradeflow.messages import cli as cli_messages
 from gradeflow.messages import exporter as exporter_messages
@@ -170,7 +171,6 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
         return 1
 
     catalog_path = base_dir / rules.paths.courses_catalog
-    catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
     roster_students = _load_optional_roster(class_input_dir)
     parsed_sheets = [
         parse_score_sheet(
@@ -180,6 +180,9 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
         )
         for p in sheet_paths
     ]
+    catalog, catalog_changes = sync_courses_catalog_from_sheets(catalog_path, parsed_sheets)
+    for note in catalog_changes:
+        print(f"  [Cập nhật catalog] {note}")
 
     db_path = resolve_db_path(rules, class_key, root_dir=base_dir)
     conn = connect_database(db_path)

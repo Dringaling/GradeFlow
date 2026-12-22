@@ -5,10 +5,10 @@
 #          Lý sinh y học (2), Sinh lý học (3 -> PHYL00)
 # Không tính TBC (1): GDTC I,II (pass_fail)
 
-[PHIL01]
-official_name = "TRIẾT HỌC"
-display_name = "Triết học"
-aliases = ["Triết học"]
+[PHYL00]
+official_name = "TRIẾT HỌC MÁC - LÊ NIN"
+display_name = "Triết học Mác - Lê nin"
+aliases = ["Triết học", "TRIẾT HỌC MÁC - LÊ NIN", "Triết học Mác - Lê nin"]
 credits = 3
 score_type = "numeric"
 is_gpa_counted = true
@@ -109,7 +109,7 @@ credits = 2
 score_type = "numeric"
 is_gpa_counted = true
 
-[PHYL00]
+[PHYSIO]
 official_name = "SINH LÝ HỌC"
 display_name = "Sinh lý học"
 aliases = ["Sinh lý học"]
