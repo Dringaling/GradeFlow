@@ -3,15 +3,18 @@ class_key = "XNTHK3"                  # Khớp tên thư mục GradeFlow/input/X
 display_title = "Bảng điểm năm thứ nhất 2026 - 2027"
 cohort_label = "Khóa 2026 - 2030"
 filter_by_roster = false              # Đổi true nếu thả file điểm ghép nhiều lớp/khóa
-output_filename = ""                  # Trống = dùng filename_pattern ("XNTHK3.xlsx")
+output_filename = ""                  # Trống = dùng filename_pattern trong rules.toml
 hk1_header = "TBC Kỳ 1 năm 1"
 hk2_header = "TBC Kỳ 2 năm 1"
 year_header = "Cả năm 1"
 
 [curriculum]
-hk1 = ["GENB03"]                      # Đã xác nhận GENB03 thi 24/10/2026 và nằm HK1 ở mẫu cũ
-hk2 = []                              # Sẽ thêm bằng fzf khi có các file điểm HK2
-no_gpa = []                           # Thêm mã các môn Đ/KĐ (vd. GDTC I,II) khi có file
+# 8 môn HK1 (tổng 20 ĐVHT) theo file mẫu BangdiemXNK2TH.xlsx
+hk1 = ["PHIL01", "ENG01", "LABSAFE", "BASICLAB", "ANAT_LT", "ANAT_TH", "GENB03", "CHEM01"]
+# 6 môn HK2 tính TBC (tổng 13 ĐVHT) theo file mẫu BangdiemXNK2TH.xlsx
+hk2 = ["IT01", "ENG02", "ECON01", "HISTO", "BIOPHY", "PHYL00"]
+# 1 môn Đ/KĐ (không tính TBC)
+no_gpa = ["GDTC12"]
 
 [credit_overrides]
 # Chỉ khai báo khi Số ĐVHT của riêng lớp XNTHK3 khác với config/courses.toml

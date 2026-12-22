@@ -1,32 +1,125 @@
+# Shared course catalog for GradeFlow (seeded with all 15 courses from BangdiemXNK2TH.xlsx).
+# HK1 (8): Triết học (3), Ngoại ngữ 1 (3), An toàn PXN (2), Xét nghiệm cơ bản (4),
+#          Giải phẫu LT (2), Giải phẫu TH (1), Sinh học & Di truyền (3 -> GENB03), Hoá học (2)
+# HK2 (6): Tin học cơ bản (2), Ngoại ngữ 2 (2), KTCT Mac-Lenin (2), Mô phôi (2),
+#          Lý sinh y học (2), Sinh lý học (3 -> PHYL00)
+# Không tính TBC (1): GDTC I,II (pass_fail)
+
+[PHIL01]
+official_name = "TRIẾT HỌC"
+display_name = "Triết học"
+aliases = ["Triết học"]
+credits = 3
+score_type = "numeric"
+is_gpa_counted = true
+
+[ENG01]
+official_name = "NGOẠI NGỮ 1"
+display_name = "Ngoại ngữ 1"
+aliases = ["Ngoại ngữ 1"]
+credits = 3
+score_type = "numeric"
+is_gpa_counted = true
+
+[LABSAFE]
+official_name = "AN TOÀN PXN"
+display_name = "An toàn PXN"
+aliases = ["An toàn PXN"]
+credits = 2
+score_type = "numeric"
+is_gpa_counted = true
+
+[BASICLAB]
+official_name = "XÉT NGHIỆM CƠ BẢN"
+display_name = "Xét nghiệm cơ bản"
+aliases = ["Xét nghiệm cơ bản"]
+credits = 4
+score_type = "numeric"
+is_gpa_counted = true
+
+[ANAT_LT]
+official_name = "GIẢI PHẪU LT"
+display_name = "Giải phẫu LT"
+aliases = ["Giải phẫu LT"]
+credits = 2
+score_type = "numeric"
+is_gpa_counted = true
+
+[ANAT_TH]
+official_name = "GIẢI PHẪU TH"
+display_name = "Giải phẫu TH"
+aliases = ["Giải phẫu TH"]
+credits = 1
+score_type = "numeric"
+is_gpa_counted = true
+
 [GENB03]
 official_name = "SINH HỌC VÀ DI TRUYỀN"
 display_name = "Sinh học & Di truyền"
 aliases = ["Sinh học và di truyền", "Sinh học & Di truyền"]
-credits = 3        #Số ĐVHT để tính điểm tổng sau này
-score_type = "numeric"                # "numeric" | "pass_fail"
+credits = 3
+score_type = "numeric"
 is_gpa_counted = true
 
-# --- Chưa mở nội dung file để xác nhận: để app quét hoặc bỏ comment sau khi kiểm tra ---
-# [PHYL00]
-# official_name = "SINH LÝ HỌC"       # Xác nhận lại tiêu đề dòng 4 của file PHYL00
-# display_name = "Sinh lý học"
-# aliases = ["Sinh lý học"]
-# credits = 3                         # Kiểm tra xem bản .LT có tách riêng ĐVHT với mẫu cũ không
-# score_type = "numeric"
-# is_gpa_counted = true
+[CHEM01]
+official_name = "HOÁ HỌC"
+display_name = "Hoá học"
+aliases = ["Hoá học", "Hóa học"]
+credits = 2
+score_type = "numeric"
+is_gpa_counted = true
 
-# --- Mẫu cho môn Đ/KĐ (không tính TBC -> không bắt buộc khai báo credits) ---
-# [<COURSE_CODE>]
-# official_name = "GIÁO DỤC THỂ CHẤT I,II"
-# display_name = "GDTC I,II"
-# aliases = ["GDTC I,II", "GDTC"]
-# credits = 0
-# score_type = "pass_fail"
-# is_gpa_counted = false
+[IT01]
+official_name = "TIN HỌC CƠ BẢN"
+display_name = "Tin học cơ bản"
+aliases = ["Tin học cơ bản"]
+credits = 2
+score_type = "numeric"
+is_gpa_counted = true
 
-# --- Đối chiếu Số ĐVHT có sẵn trong BangdiemXNK2TH.xlsx (tổng HK1=20, HK2=13, cả năm=33) ---
-# HK1: Triết học (3), Ngoại ngữ 1 (3), An toàn PXN (2), Xét nghiệm cơ bản (4),
-#      Giải phẫu LT (2), Giải phẫu TH (1), Sinh học & Di truyền (3 -> GENB03), Hoá học (2)
-# HK2: Tin học cơ bản (2), Ngoại ngữ 2 (2), KTCT Mac-Lenin (2), Mô phôi (2),
-#      Lý sinh y học (2), Sinh lý học (3)
-# Không tính TBC: GDTC I,II (pass_fail, không có ĐVHT)
+[ENG02]
+official_name = "NGOẠI NGỮ 2"
+display_name = "Ngoại ngữ 2"
+aliases = ["Ngoại ngữ 2"]
+credits = 2
+score_type = "numeric"
+is_gpa_counted = true
+
+[ECON01]
+official_name = "KTCT MAC-LENIN"
+display_name = "KTCT Mac-Lenin"
+aliases = ["KTCT Mac-Lenin"]
+credits = 2
+score_type = "numeric"
+is_gpa_counted = true
+
+[HISTO]
+official_name = "MÔ PHÔI"
+display_name = "Mô phôi"
+aliases = ["Mô phôi"]
+credits = 2
+score_type = "numeric"
+is_gpa_counted = true
+
+[BIOPHY]
+official_name = "LÝ SINH Y HỌC"
+display_name = "Lý sinh y học"
+aliases = ["Lý sinh y học"]
+credits = 2
+score_type = "numeric"
+is_gpa_counted = true
+
+[PHYL00]
+official_name = "SINH LÝ HỌC"
+display_name = "Sinh lý học"
+aliases = ["Sinh lý học"]
+credits = 3
+score_type = "numeric"
+is_gpa_counted = true
+
+[GDTC12]
+official_name = "GIÁO DỤC THỂ CHẤT I,II"
+display_name = "GDTC I,II"
+aliases = ["GDTC I,II", "GDTC"]
+score_type = "pass_fail"
+is_gpa_counted = false

@@ -72,6 +72,17 @@ def build_parser() -> VietnameseArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", title="Lệnh")
 
+    all_parser = subparsers.add_parser(
+        "all", help="Chạy trọn bộ A-Z: import -> extract-example -> check -> export"
+    )
+    all_parser.add_argument("class_key", help="Tên thư mục lớp trong input/")
+    all_parser.add_argument(
+        "--mode",
+        choices=["values", "formula"],
+        default=None,
+        help="Chế độ xuất: 'values' (số thuần) hoặc 'formula' (công thức Excel)",
+    )
+
     import_parser = subparsers.add_parser("import", help="Nạp bảng điểm học phần vào SQLite")
     import_parser.add_argument("class_key", help="Tên thư mục lớp trong input/")
 
@@ -328,6 +339,27 @@ def handle_export(
     return output_path
 
 
+def handle_all(
+    *,
+    class_key: str,
+    mode_override: str | None = None,
+    root_dir: Path | None = None,
+) -> int:
+    """Run the full end-to-end workflow: import -> extract-example -> check -> export."""
+    rc = handle_import(class_key=class_key, root_dir=root_dir)
+    if rc != 0:
+        return rc
+    # Missing output_example/ is optional in the end-to-end workflow.
+    base_dir = root_dir if root_dir is not None else Path.cwd()
+    rules = load_rules_config(base_dir / "config" / "rules.toml")
+    example_dir = base_dir / rules.paths.input_dir / class_key / rules.output_example.subdir_name
+    if example_dir.is_dir():
+        handle_extract_example(class_key=class_key, root_dir=root_dir)
+    handle_check(class_key=class_key, root_dir=root_dir)
+    handle_export(class_key=class_key, mode_override=mode_override, root_dir=root_dir)
+    return 0
+
+
 def _run_interactive_menu(root_dir: Path) -> int:
     """Launch the interactive fzf/gum main menu."""
     rules = load_rules_config(root_dir / "config" / "rules.toml")
@@ -338,6 +370,7 @@ def _run_interactive_menu(root_dir: Path) -> int:
 
     action_line = fzf_select_one(
         [
+            cli_messages.MENU_ALL,
             cli_messages.MENU_IMPORT,
             cli_messages.MENU_EXTRACT,
             cli_messages.MENU_CHECK,
@@ -353,6 +386,14 @@ def _run_interactive_menu(root_dir: Path) -> int:
         return 0
 
     class_key = fzf_select_one(classes, prompt="Chọn lớp > ", root_dir=root_dir)
+    if action == "all":
+        mode_line = fzf_select_one(
+            [cli_messages.EXPORT_MODE_VALUES, cli_messages.EXPORT_MODE_FORMULA],
+            prompt="Chế độ xuất > ",
+            root_dir=root_dir,
+        )
+        mode = mode_line.split("\t", 1)[0].strip()
+        return handle_all(class_key=class_key, mode_override=mode, root_dir=root_dir)
     if action == "import":
         return handle_import(class_key=class_key, root_dir=root_dir)
     if action == "extract-example":
@@ -384,6 +425,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command is None:
             return _run_interactive_menu(Path.cwd())
+        if args.command == "all":
+            return handle_all(class_key=args.class_key, mode_override=args.mode)
         if args.command == "import":
             return handle_import(class_key=args.class_key)
         if args.command == "extract-example":

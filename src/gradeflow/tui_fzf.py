@@ -105,7 +105,14 @@ def fzf_select_one(
         Selected line string. Raises UserCancelledError on Esc/Ctrl-C.
     """
     fzf_bin = resolve_binary_path("fzf", root_dir=root_dir)
-    cmd = [str(fzf_bin), "--prompt", prompt, "--border", "--height=60%"]
+    cmd = [
+        str(fzf_bin),
+        "--prompt",
+        prompt,
+        "--layout=reverse",
+        "--border=rounded",
+        "--height=~14",
+    ]
     if header:
         cmd.extend(["--header", header])
     if preview_cmd:
@@ -142,7 +149,15 @@ def fzf_select_multi(
         List of selected lines. Raises UserCancelledError on Esc/Ctrl-C.
     """
     fzf_bin = resolve_binary_path("fzf", root_dir=root_dir)
-    cmd = [str(fzf_bin), "--multi", "--prompt", prompt, "--border", "--height=60%"]
+    cmd = [
+        str(fzf_bin),
+        "--multi",
+        "--prompt",
+        prompt,
+        "--layout=reverse",
+        "--border=rounded",
+        "--height=~14",
+    ]
     if header:
         cmd.extend(["--header", header])
 
