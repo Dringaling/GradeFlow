@@ -247,7 +247,12 @@ def handle_extract_example(*, class_key: str, root_dir: Path | None = None) -> i
     return 0
 
 
-def handle_check(*, class_key: str, root_dir: Path | None = None) -> int:
+def handle_check(
+    *,
+    class_key: str,
+    root_dir: Path | None = None,
+    prompt_override: bool = True,
+) -> int:
     """Display unresolved anomalies for a class and optionally record manual override."""
     base_dir = root_dir if root_dir is not None else Path.cwd()
     rules = load_rules_config(base_dir / "config" / "rules.toml")
@@ -262,7 +267,7 @@ def handle_check(*, class_key: str, root_dir: Path | None = None) -> int:
             print(f"Có {len(anomalies)} cảnh báo chưa xử lý cho lớp {class_key}:")
             for row in anomalies:
                 print(f"  [{row['severity']}] {row['message_vi']}")
-        if sys.stdin.isatty() and gum_confirm("Bạn có muốn thêm ghi đè thủ công (vd. nhập 'K') không?"):
+        if prompt_override and sys.stdin.isatty() and gum_confirm("Bạn có muốn thêm ghi đè thủ công (vd. nhập 'K') không?"):
             student_id = gum_input("Mã SV: ")
             course_code = gum_input("Mã môn: ")
             attempt_no = int(gum_input("Lần thi (mặc định 1): ", placeholder="1") or "1")
@@ -355,7 +360,7 @@ def handle_all(
     example_dir = base_dir / rules.paths.input_dir / class_key / rules.output_example.subdir_name
     if example_dir.is_dir():
         handle_extract_example(class_key=class_key, root_dir=root_dir)
-    handle_check(class_key=class_key, root_dir=root_dir)
+    handle_check(class_key=class_key, root_dir=root_dir, prompt_override=False)
     handle_export(class_key=class_key, mode_override=mode_override, root_dir=root_dir)
     return 0
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import copy
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -20,14 +21,35 @@ from gradeflow.messages import common as common_messages
 from gradeflow.messages import exporter as exporter_messages
 
 
-def _copy_style(source_cell: Cell, target_cell: Cell) -> None:
-    """Copy font, fill, border, alignment, and number_format between cells."""
-    if source_cell.has_style:
-        target_cell.font = copy(source_cell.font)
-        target_cell.fill = copy(source_cell.fill)
-        target_cell.border = copy(source_cell.border)
-        target_cell.alignment = copy(source_cell.alignment)
-        target_cell.number_format = source_cell.number_format
+@dataclass(frozen=True)
+class _CellStyleSnapshot:
+    """Detached copy of an openpyxl cell's visual styling."""
+
+    font: object
+    fill: object
+    border: object
+    alignment: object
+    number_format: str
+
+
+def _snapshot_style(source_cell: Cell) -> _CellStyleSnapshot:
+    """Capture a cell's style before any worksheet cell mutations occur."""
+    return _CellStyleSnapshot(
+        font=copy(source_cell.font),
+        fill=copy(source_cell.fill),
+        border=copy(source_cell.border),
+        alignment=copy(source_cell.alignment),
+        number_format=source_cell.number_format,
+    )
+
+
+def _apply_style(snapshot: _CellStyleSnapshot, target_cell: Cell) -> None:
+    """Apply a detached style snapshot onto target_cell."""
+    target_cell.font = copy(snapshot.font)
+    target_cell.fill = copy(snapshot.fill)
+    target_cell.border = copy(snapshot.border)
+    target_cell.alignment = copy(snapshot.alignment)
+    target_cell.number_format = snapshot.number_format
 
 
 def _decimal_to_excel_number(value: Decimal) -> int | float:
@@ -151,22 +173,32 @@ def export_class_report(
     sheet = workbook.active
     sheet.title = output_cfg.sheet_name_pattern.format(class_key=class_cfg.class_key)[:31]
 
-    # Snapshot template style prototypes from row 4, 5, and 6 before mutating columns.
-    style_hk1_l = copy(sheet.cell(4, 7))
-    style_hk1_r = copy(sheet.cell(4, 8))
-    style_hk2_l = copy(sheet.cell(4, 9))
-    style_hk2_r = copy(sheet.cell(4, 10))
-    style_ng_l = copy(sheet.cell(4, 11))
-    style_ng_r = copy(sheet.cell(4, 12))
-    style_sum_hk1 = copy(sheet.cell(4, 13))
-    style_sum_hk2 = copy(sheet.cell(4, 14))
-    style_sum_year = copy(sheet.cell(4, 15))
-    style_r5_hk1_r = copy(sheet.cell(5, 8))
-    style_r5_sum = copy(sheet.cell(5, 13))
-    style_r6_base = [copy(sheet.cell(6, c)) for c in range(1, 7)]
-    style_r6_l = copy(sheet.cell(6, 7))
-    style_r6_r = copy(sheet.cell(6, 8))
-    style_r6_sum = copy(sheet.cell(6, 13))
+    # Snapshot detached styles and column widths BEFORE mutating any cell.
+    style_hk1_l = _snapshot_style(sheet.cell(4, 7))
+    style_hk1_r = _snapshot_style(sheet.cell(4, 8))
+    style_hk2_l = _snapshot_style(sheet.cell(4, 9))
+    style_hk2_r = _snapshot_style(sheet.cell(4, 10))
+    style_ng_l = _snapshot_style(sheet.cell(4, 11))
+    style_ng_r = _snapshot_style(sheet.cell(4, 12))
+    style_sum_hk1 = _snapshot_style(sheet.cell(4, 13))
+    style_sum_hk2 = _snapshot_style(sheet.cell(4, 14))
+    style_sum_year = _snapshot_style(sheet.cell(4, 15))
+    style_r5_hk1_r = _snapshot_style(sheet.cell(5, 8))
+    style_r5_sum = _snapshot_style(sheet.cell(5, 13))
+    style_r6_base = [_snapshot_style(sheet.cell(6, c)) for c in range(1, 7)]
+    style_r6_l = _snapshot_style(sheet.cell(6, 7))
+    style_r6_r = _snapshot_style(sheet.cell(6, 8))
+    style_r6_sum = _snapshot_style(sheet.cell(6, 13))
+
+    col_widths = {
+        col_idx: sheet.column_dimensions[get_column_letter(col_idx)].width
+        for col_idx in range(7, 16)
+    }
+
+    def _set_col_width(target_col: int, template_col: int) -> None:
+        width = col_widths.get(template_col)
+        if width is not None:
+            sheet.column_dimensions[get_column_letter(target_col)].width = width
 
     # Remove old dynamic merges so we can re-merge exact course pairs and title banners.
     for rng in list(sheet.merged_cells.ranges):
@@ -199,22 +231,28 @@ def export_class_report(
             course_columns[code] = (left_col, right_col)
 
         if group == "hk1":
-            _copy_style(style_hk1_l, sheet.cell(4, left_col))
-            _copy_style(style_hk1_r, sheet.cell(4, right_col))
+            _apply_style(style_hk1_l, sheet.cell(4, left_col))
+            _apply_style(style_hk1_r, sheet.cell(4, right_col))
+            _set_col_width(left_col, 7)
+            _set_col_width(right_col, 8)
             if code is not None:
                 if hk1_start_col is None:
                     hk1_start_col = left_col
                 hk1_end_col = right_col
         elif group == "hk2":
-            _copy_style(style_hk2_l, sheet.cell(4, left_col))
-            _copy_style(style_hk2_r, sheet.cell(4, right_col))
+            _apply_style(style_hk2_l, sheet.cell(4, left_col))
+            _apply_style(style_hk2_r, sheet.cell(4, right_col))
+            _set_col_width(left_col, 9)
+            _set_col_width(right_col, 10)
             if code is not None:
                 if hk2_start_col is None:
                     hk2_start_col = left_col
                 hk2_end_col = right_col
         else:
-            _copy_style(style_ng_l, sheet.cell(4, left_col))
-            _copy_style(style_ng_r, sheet.cell(4, right_col))
+            _apply_style(style_ng_l, sheet.cell(4, left_col))
+            _apply_style(style_ng_r, sheet.cell(4, right_col))
+            _set_col_width(left_col, 11)
+            _set_col_width(right_col, 12)
 
         header_value = report.course_labels.get(code, code) if code is not None else None
         sheet.cell(4, left_col, header_value)
@@ -224,9 +262,9 @@ def export_class_report(
         if code is not None and group != "no_gpa":
             credit_val = report.course_credits[code]
             right_credit_cell = sheet.cell(5, right_col, _decimal_to_excel_number(credit_val))
-            _copy_style(style_r5_hk1_r, right_credit_cell)
+            _apply_style(style_r5_hk1_r, right_credit_cell)
         else:
-            _copy_style(style_r5_hk1_r, sheet.cell(5, right_col))
+            _apply_style(style_r5_hk1_r, sheet.cell(5, right_col))
 
         col_cursor += 2
 
@@ -234,14 +272,15 @@ def export_class_report(
     sum_hk2_col = col_cursor + 1
     sum_year_col = col_cursor + 2
 
-    for col_idx, header_text, proto in (
-        (sum_hk1_col, class_cfg.hk1_header, style_sum_hk1),
-        (sum_hk2_col, class_cfg.hk2_header, style_sum_hk2),
-        (sum_year_col, class_cfg.year_header, style_sum_year),
+    for col_idx, template_col, header_text, proto in (
+        (sum_hk1_col, 13, class_cfg.hk1_header, style_sum_hk1),
+        (sum_hk2_col, 14, class_cfg.hk2_header, style_sum_hk2),
+        (sum_year_col, 15, class_cfg.year_header, style_sum_year),
     ):
         cell = sheet.cell(4, col_idx, header_text)
-        _copy_style(proto, cell)
-        _copy_style(style_r5_sum, sheet.cell(5, col_idx))
+        _apply_style(proto, cell)
+        _apply_style(style_r5_sum, sheet.cell(5, col_idx))
+        _set_col_width(col_idx, template_col)
 
     sheet.cell(1, 7, class_cfg.display_title)
     sheet.merge_cells(start_row=1, start_column=7, end_row=1, end_column=sum_year_col)
@@ -272,31 +311,31 @@ def export_class_report(
         base_values = [idx, stu.student_id, stu.full_name, stu.group_no, stu.class_label, stu.dob]
         for col_idx, val in enumerate(base_values, start=1):
             c = sheet.cell(row_num, col_idx, val)
-            _copy_style(style_r6_base[col_idx - 1], c)
+            _apply_style(style_r6_base[col_idx - 1], c)
 
         student_col_cursor = 7
         for code, _group in course_order:
             left_col, right_col = student_col_cursor, student_col_cursor + 1
             student_col_cursor += 2
             if code is None:
-                _copy_style(style_r6_l, sheet.cell(row_num, left_col, None))
-                _copy_style(style_r6_r, sheet.cell(row_num, right_col, None))
+                _apply_style(style_r6_l, sheet.cell(row_num, left_col, None))
+                _apply_style(style_r6_r, sheet.cell(row_num, right_col, None))
                 continue
 
             course_cell = stu.course_cells[code]
 
             left_c = sheet.cell(row_num, left_col, course_cell.history_text or None)
-            _copy_style(style_r6_l, left_c)
+            _apply_style(style_r6_l, left_c)
             left_c.number_format = "@"
 
             right_val = course_cell.final_value
             if isinstance(right_val, Decimal):
                 right_c = sheet.cell(row_num, right_col, float(right_val))
-                _copy_style(style_r6_r, right_c)
+                _apply_style(style_r6_r, right_c)
                 right_c.number_format = "0.0"
             else:
                 right_c = sheet.cell(row_num, right_col, right_val)
-                _copy_style(style_r6_r, right_c)
+                _apply_style(style_r6_r, right_c)
 
         if value_mode == "formula":
             if hk1_start_col is not None and hk1_end_col is not None:
@@ -323,7 +362,7 @@ def export_class_report(
 
         for col_idx, val in ((sum_hk1_col, hk1_val), (sum_hk2_col, hk2_val), (sum_year_col, year_val)):
             c = sheet.cell(row_num, col_idx, val)
-            _copy_style(style_r6_sum, c)
+            _apply_style(style_r6_sum, c)
             c.number_format = "0.0"
 
     if output_cfg.include_audit_sheet:
