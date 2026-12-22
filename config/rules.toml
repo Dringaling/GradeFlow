@@ -1,0 +1,47 @@
+[paths]
+input_dir = "input"
+output_dir = "output"
+db_path = "data/{class_key}/grades.db"
+# Lưu ý thiết kế dạng module code để nếu mở rộng với mỗi <class_key> một template riêng vẫn scale sau được
+template_path = "templates/output_template.xlsx"
+courses_catalog = "config/courses.toml"
+classes_dir = "config/classes"
+
+[parsing]
+decimal_input_separators = [",", "."]
+special_codes = ["K", "VT", "CT"]
+pass_values = ["Đ", "DAT", "Đạt", "P"]
+fail_values = ["KĐ", "KDAT", "Không đạt", "F"]
+verify_component_formula = true
+round_mode = "ROUND_HALF_UP"
+score_decimals = 1
+
+[output_example]
+enabled = true
+subdir_name = "output_example"
+credit_label_regex = "(?i)(đvht|đvhp|tín\\s*chỉ)"
+auto_update_courses_aliases = true
+
+[history_column]
+mode = "all_attempts"                 # Gom tất cả các lần thi theo thứ tự thời gian
+separator = "; "                      # Dùng ';' tránh lẫn dấu ',' khi máy đổi locale
+decimal_separator = "."               # Khuyên dùng '.' khi separator là '; '
+show_when_single_attempt = false       # false = để trống nếu thi 1 lần có điểm bình thường; vẫn ghi nếu thi >=2 lần hoặc có K/VT/CT
+special_display = "keep_code"         # Giữ nguyên 'K', 'VT', 'CT' trong chuỗi lịch sử
+sort_by = ["exam_date", "attempt_no"]
+
+[gpa]
+pass_threshold = 4.0
+round_gpa_decimals = 1
+ungraded_policy = "treat_as_zero" # "exclude_from_denom" = Môn chưa có điểm -> loại khỏi mẫu số ĐVHT
+special_k_policy = "zero_in_gpa"       # "zero_in_gpa" (tính 0đ, giữ ĐVHT) | "exclude_flag"
+
+[output]
+# "values"  : Dữ liệu thuần (mặc định, ghi sẵn số ĐVHT tổng và TBC)
+# "formula" : Ghi công thức Excel động (=SUM(...), =SUMPRODUCT(...)/...)
+value_mode = "values"
+recalc_with_libreoffice = true        # Chỉ dùng khi value_mode = "formula"
+filename_pattern = "{class_key}_{date}_{count:02d}.xlsx" # date=YYYYMMDD, count bắt đầu từ 01
+sheet_name_pattern = "{class_key}"
+include_audit_sheet = true            # Thêm sheet "Kiem_tra" ghi cảnh báo, 'K', trùng lần thi
+sort_students_by = ["group_no", "full_name", "student_id"]

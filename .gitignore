@@ -1,0 +1,23 @@
+# Môi trường ảo (Virtual Environments)
+.venv/
+venv/
+env/
+
+# File biên dịch & cache của Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Cache của các công cụ phổ biến (tùy chọn nhưng nên có)
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Biến môi trường (tránh lộ API key/mật khẩu)
+*.env
+
+input/*
+output/*
+data/*.db
+vendor/fzf/x86_64
+vendor/gum/x86_64

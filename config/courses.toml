@@ -1,0 +1,32 @@
+[GENB03]
+official_name = "SINH HỌC VÀ DI TRUYỀN"
+display_name = "Sinh học & Di truyền"
+aliases = ["Sinh học và di truyền", "Sinh học & Di truyền"]
+credits = 3        #Số ĐVHT để tính điểm tổng sau này
+score_type = "numeric"                # "numeric" | "pass_fail"
+is_gpa_counted = true
+
+# --- Chưa mở nội dung file để xác nhận: để app quét hoặc bỏ comment sau khi kiểm tra ---
+# [PHYL00]
+# official_name = "SINH LÝ HỌC"       # Xác nhận lại tiêu đề dòng 4 của file PHYL00
+# display_name = "Sinh lý học"
+# aliases = ["Sinh lý học"]
+# credits = 3                         # Kiểm tra xem bản .LT có tách riêng ĐVHT với mẫu cũ không
+# score_type = "numeric"
+# is_gpa_counted = true
+
+# --- Mẫu cho môn Đ/KĐ (không tính TBC -> không bắt buộc khai báo credits) ---
+# [<COURSE_CODE>]
+# official_name = "GIÁO DỤC THỂ CHẤT I,II"
+# display_name = "GDTC I,II"
+# aliases = ["GDTC I,II", "GDTC"]
+# credits = 0
+# score_type = "pass_fail"
+# is_gpa_counted = false
+
+# --- Đối chiếu Số ĐVHT có sẵn trong BangdiemXNK2TH.xlsx (tổng HK1=20, HK2=13, cả năm=33) ---
+# HK1: Triết học (3), Ngoại ngữ 1 (3), An toàn PXN (2), Xét nghiệm cơ bản (4),
+#      Giải phẫu LT (2), Giải phẫu TH (1), Sinh học & Di truyền (3 -> GENB03), Hoá học (2)
+# HK2: Tin học cơ bản (2), Ngoại ngữ 2 (2), KTCT Mac-Lenin (2), Mô phôi (2),
+#      Lý sinh y học (2), Sinh lý học (3)
+# Không tính TBC: GDTC I,II (pass_fail, không có ĐVHT)
