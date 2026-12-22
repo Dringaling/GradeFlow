@@ -18,6 +18,8 @@ __pycache__/
 
 input/*
 output/*
+data/*/*.db
 data/*.db
+*.db
 vendor/fzf/x86_64
 vendor/gum/x86_64
