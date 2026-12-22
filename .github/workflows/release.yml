@@ -1,0 +1,33 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  package-linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch and verify pinned vendor binaries
+        run: python3 scripts/fetch_vendor.py --force
+
+      - name: Package release archive
+        run: |
+          mkdir -p dist
+          tar -czf dist/gradeflow-linux-x86_64.tar.gz \
+            pyproject.toml uv.lock Makefile install.sh \
+            src config templates scripts vendor
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/gradeflow-linux-x86_64.tar.gz
