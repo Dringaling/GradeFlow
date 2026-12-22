@@ -3,6 +3,7 @@
 CLASS ?= XNTHK3
 MODE ?= values
 TAG ?=
+FORCE ?= 0
 
 help:
 	@echo "GradeFlow shortcuts:"
@@ -10,7 +11,7 @@ help:
 	@echo "  make fetch-vendor       - Download and verify pinned fzf/gum binaries"
 	@echo "  make fetch-vendor-force - Re-download pinned fzf/gum binaries"
 	@echo "  make install            - Sync Python env, fetch vendor binaries, symlink gradeflow"
-	@echo "  make release TAG=vX.Y.Z - Validate, run tests, tag and push release"
+	@echo "  make release TAG=vX.Y.Z [FORCE=1] - Validate, test, tag and push release"
 	@echo "  make test               - Run full pytest suite"
 	@echo "  make run                - Launch interactive gradeflow menu"
 	@echo "  make all CLASS=... MODE=values|formula - Run full A-Z workflow"
@@ -32,7 +33,7 @@ install:
 	./install.sh
 
 release:
-	./scripts/release.sh "$(TAG)"
+	@if [ "$(FORCE)" = "1" ]; then ./scripts/release.sh "$(TAG)" --force; else ./scripts/release.sh "$(TAG)"; fi
 
 test:
 	uv run pytest -v

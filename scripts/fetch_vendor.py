@@ -30,23 +30,44 @@ class VendorSpec:
     arch: str = "x86_64"
 
 
-# Update both version and sha256 together when upgrading upstream releases.
-VENDOR_SPECS: tuple[VendorSpec, ...] = (
-    VendorSpec(
-        name="fzf",
-        version="0.75.0",
-        url="https://github.com/junegunn/fzf/releases/download/v0.75.0/fzf-0.75.0-linux_amd64.tar.gz",
-        sha256="REPLACE_WITH_OFFICIAL_FZF_0_75_0_SHA256",
-        archive_member="fzf",
-    ),
-    VendorSpec(
-        name="gum",
-        version="2.0.2",
-        url="https://github.com/charmbracelet/gum/releases/download/v2.0.2/gum_2.0.2_Linux_x86_64.tar.gz",
-        sha256="REPLACE_WITH_OFFICIAL_GUM_2_0_2_SHA256",
-        archive_member="gum_2.0.2_Linux_x86_64/gum",
-    ),
-)
+DEFAULT_MANIFEST_NAME = "vendor/versions.txt"
+
+
+def load_vendor_specs(manifest_path: Path) -> tuple[VendorSpec, ...]:
+    """Read pinned vendor binary definitions from vendor/versions.txt.
+
+    Input:
+        manifest_path: Path to a pipe-delimited versions.txt file
+            (name|version|arch|sha256|url|archive_member).
+    Output:
+        Tuple of VendorSpec entries. Raises ValueError on missing or malformed lines.
+    """
+    if not manifest_path.is_file():
+        raise ValueError(f"Không tìm thấy file danh sách phiên bản vendor: {manifest_path}.")
+
+    specs: list[VendorSpec] = []
+    for line_no, raw_line in enumerate(manifest_path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [item.strip() for item in line.split("|")]
+        if len(parts) != 6 or not all(parts):
+            raise ValueError(
+                f"Dòng {line_no} trong '{manifest_path}' không đúng định dạng "
+                "(cần: name|version|arch|sha256|url|archive_member)."
+            )
+        name, version, arch, sha256, url, archive_member = parts
+        specs.append(
+            VendorSpec(
+                name=name,
+                version=version,
+                arch=arch,
+                sha256=sha256,
+                url=url,
+                archive_member=archive_member,
+            )
+        )
+    return tuple(specs)
 
 
 def _download_bytes(url: str) -> bytes:
@@ -149,7 +170,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        for spec in VENDOR_SPECS:
+        manifest_path = args.root / DEFAULT_MANIFEST_NAME
+        specs = load_vendor_specs(manifest_path)
+        for spec in specs:
             install_vendor_binary(spec, args.root, force=args.force)
     except Exception as exc:
         print(f"[Lỗi] {exc}", file=sys.stderr)
