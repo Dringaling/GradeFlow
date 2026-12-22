@@ -1,0 +1,341 @@
+"""Excel summary workbook exporter supporting both values and formula modes."""
+
+from __future__ import annotations
+
+from copy import copy
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+import shutil
+import subprocess
+
+from openpyxl import load_workbook
+from openpyxl.cell.cell import Cell
+from openpyxl.utils import get_column_letter
+
+from gradeflow.calculator import ClassReport
+from gradeflow.config import OutputConfig
+from gradeflow.errors import ExportError
+from gradeflow.messages import common as common_messages
+from gradeflow.messages import exporter as exporter_messages
+
+
+def _copy_style(source_cell: Cell, target_cell: Cell) -> None:
+    """Copy font, fill, border, alignment, and number_format between cells."""
+    if source_cell.has_style:
+        target_cell.font = copy(source_cell.font)
+        target_cell.fill = copy(source_cell.fill)
+        target_cell.border = copy(source_cell.border)
+        target_cell.alignment = copy(source_cell.alignment)
+        target_cell.number_format = source_cell.number_format
+
+
+def _decimal_to_excel_number(value: Decimal) -> int | float:
+    """Convert Decimal to int if exact whole number, else float for Excel cells."""
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
+def resolve_output_filename(
+    output_dir: Path,
+    output_cfg: OutputConfig,
+    class_key: str,
+    *,
+    explicit_filename: str = "",
+    date_str: str | None = None,
+) -> Path:
+    """Resolve the destination .xlsx path using explicit override or auto-increment pattern.
+
+    Input:
+        output_dir: Directory where exported workbooks are written.
+        output_cfg: OutputConfig carrying filename_pattern.
+        class_key: Class directory key.
+        explicit_filename: Non-empty class override filename, if configured.
+        date_str: Optional YYYYMMDD override (defaults to today).
+    Output:
+        Path to a non-colliding .xlsx file inside output_dir.
+    """
+    if explicit_filename.strip():
+        return output_dir / explicit_filename.strip()
+
+    today = date_str or datetime.now().strftime("%Y%m%d")
+    pattern = output_cfg.filename_pattern
+    if "{count" not in pattern:
+        return output_dir / pattern.format(class_key=class_key, date=today, count=1)
+
+    count = 1
+    while True:
+        candidate = output_dir / pattern.format(class_key=class_key, date=today, count=count)
+        if not candidate.exists():
+            return candidate
+        count += 1
+
+
+def _try_libreoffice_recalc(file_path: Path) -> str | None:
+    """Attempt headless LibreOffice recalculation to populate formula cached values."""
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice:
+        return exporter_messages.LIBREOFFICE_NOT_FOUND
+
+    try:
+        result = subprocess.run(
+            [
+                soffice,
+                "--headless",
+                "--convert-to",
+                "xlsx",
+                "--outdir",
+                str(file_path.parent),
+                str(file_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if result.returncode != 0:
+            return exporter_messages.LIBREOFFICE_RECALC_FAILED.format(detail=result.stderr.strip())
+    except Exception as exc:
+        return exporter_messages.LIBREOFFICE_RECALC_FAILED.format(detail=str(exc))
+    return None
+
+
+def export_class_report(
+    report: ClassReport,
+    template_path: Path,
+    output_dir: Path,
+    output_cfg: OutputConfig,
+    *,
+    mode_override: str | None = None,
+    date_str: str | None = None,
+) -> Path:
+    """Render a ClassReport into an .xlsx workbook cloned from output_template.xlsx.
+
+    Input:
+        report: Aggregated ClassReport produced by calculate_class_report.
+        template_path: Path to templates/output_template.xlsx.
+        output_dir: Destination directory for output files.
+        output_cfg: Export settings from rules.toml.
+        mode_override: Optional 'values' or 'formula' override.
+        date_str: Optional YYYYMMDD override for deterministic filenames.
+    Output:
+        Path to the written .xlsx file. Raises ExportError on missing credits/template or IO error.
+    """
+    class_cfg = report.class_config
+    value_mode = mode_override or output_cfg.value_mode
+
+    # Validate credits for every GPA-counted course before touching the workbook.
+    for code in [*class_cfg.hk1, *class_cfg.hk2]:
+        credits = report.course_credits.get(code)
+        if credits is None or credits <= 0:
+            raise ExportError(
+                exporter_messages.MISSING_CREDITS.format(
+                    course_code=code,
+                    credits=credits,
+                    class_key=class_cfg.class_key,
+                )
+            )
+
+    if not template_path.exists():
+        raise ExportError(exporter_messages.TEMPLATE_NOT_FOUND.format(path=template_path))
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    target_path = resolve_output_filename(
+        output_dir,
+        output_cfg,
+        class_cfg.class_key,
+        explicit_filename=class_cfg.output_filename,
+        date_str=date_str,
+    )
+
+    workbook = load_workbook(template_path)
+    sheet = workbook.active
+    sheet.title = output_cfg.sheet_name_pattern.format(class_key=class_cfg.class_key)[:31]
+
+    # Snapshot template style prototypes from row 4, 5, and 6 before mutating columns.
+    style_hk1_l = copy(sheet.cell(4, 7))
+    style_hk1_r = copy(sheet.cell(4, 8))
+    style_hk2_l = copy(sheet.cell(4, 9))
+    style_hk2_r = copy(sheet.cell(4, 10))
+    style_ng_l = copy(sheet.cell(4, 11))
+    style_ng_r = copy(sheet.cell(4, 12))
+    style_sum_hk1 = copy(sheet.cell(4, 13))
+    style_sum_hk2 = copy(sheet.cell(4, 14))
+    style_sum_year = copy(sheet.cell(4, 15))
+    style_r5_hk1_r = copy(sheet.cell(5, 8))
+    style_r5_sum = copy(sheet.cell(5, 13))
+    style_r6_base = [copy(sheet.cell(6, c)) for c in range(1, 7)]
+    style_r6_l = copy(sheet.cell(6, 7))
+    style_r6_r = copy(sheet.cell(6, 8))
+    style_r6_sum = copy(sheet.cell(6, 13))
+
+    # Remove old dynamic merges so we can re-merge exact course pairs and title banners.
+    for rng in list(sheet.merged_cells.ranges):
+        if rng.max_col >= 7:
+            sheet.unmerge_cells(str(rng))
+
+    # Clear template placeholder area from column 7 onward.
+    for row_idx in (1, 2, 4, 5, 6):
+        for col_idx in range(7, max(sheet.max_column, 15) + 1):
+            sheet.cell(row_idx, col_idx).value = None
+
+    course_order = [
+        *[(code, "hk1") for code in class_cfg.hk1],
+        *[(code, "hk2") for code in class_cfg.hk2],
+        *[(code, "no_gpa") for code in class_cfg.no_gpa],
+    ]
+
+    col_cursor = 7
+    hk1_start_col = col_cursor
+    hk1_end_col = col_cursor - 1
+    hk2_start_col: int | None = None
+    hk2_end_col: int | None = None
+    course_columns: dict[str, tuple[int, int]] = {}
+
+    for code, group in course_order:
+        left_col, right_col = col_cursor, col_cursor + 1
+        course_columns[code] = (left_col, right_col)
+
+        if group == "hk1":
+            _copy_style(style_hk1_l, sheet.cell(4, left_col))
+            _copy_style(style_hk1_r, sheet.cell(4, right_col))
+            hk1_end_col = right_col
+        elif group == "hk2":
+            _copy_style(style_hk2_l, sheet.cell(4, left_col))
+            _copy_style(style_hk2_r, sheet.cell(4, right_col))
+            if hk2_start_col is None:
+                hk2_start_col = left_col
+            hk2_end_col = right_col
+        else:
+            _copy_style(style_ng_l, sheet.cell(4, left_col))
+            _copy_style(style_ng_r, sheet.cell(4, right_col))
+
+        sheet.cell(4, left_col, report.course_labels.get(code, code))
+        sheet.merge_cells(start_row=4, start_column=left_col, end_row=4, end_column=right_col)
+
+        # Row 5 credits MUST sit in the RIGHT column so SUMPRODUCT ignores left-column text.
+        if group != "no_gpa":
+            credit_val = report.course_credits[code]
+            right_credit_cell = sheet.cell(5, right_col, _decimal_to_excel_number(credit_val))
+            _copy_style(style_r5_hk1_r, right_credit_cell)
+
+        col_cursor += 2
+
+    sum_hk1_col = col_cursor
+    sum_hk2_col = col_cursor + 1
+    sum_year_col = col_cursor + 2
+
+    for col_idx, header_text, proto in (
+        (sum_hk1_col, class_cfg.hk1_header, style_sum_hk1),
+        (sum_hk2_col, class_cfg.hk2_header, style_sum_hk2),
+        (sum_year_col, class_cfg.year_header, style_sum_year),
+    ):
+        cell = sheet.cell(4, col_idx, header_text)
+        _copy_style(proto, cell)
+        _copy_style(style_r5_sum, sheet.cell(5, col_idx))
+
+    sheet.cell(1, 7, class_cfg.display_title)
+    sheet.merge_cells(start_row=1, start_column=7, end_row=1, end_column=sum_year_col)
+    sheet.cell(2, 7, class_cfg.cohort_label)
+    sheet.merge_cells(start_row=2, start_column=7, end_row=2, end_column=sum_year_col)
+
+    hk1_sum_letter = get_column_letter(sum_hk1_col)
+    hk2_sum_letter = get_column_letter(sum_hk2_col)
+    year_sum_letter = get_column_letter(sum_year_col)
+
+    if value_mode == "formula":
+        if hk1_end_col >= hk1_start_col:
+            sheet.cell(5, sum_hk1_col, f"=SUM({get_column_letter(hk1_start_col)}5:{get_column_letter(hk1_end_col)}5)")
+        else:
+            sheet.cell(5, sum_hk1_col, 0)
+        if hk2_start_col is not None and hk2_end_col is not None:
+            sheet.cell(5, sum_hk2_col, f"=SUM({get_column_letter(hk2_start_col)}5:{get_column_letter(hk2_end_col)}5)")
+        else:
+            sheet.cell(5, sum_hk2_col, 0)
+        sheet.cell(5, sum_year_col, f"={hk1_sum_letter}5+{hk2_sum_letter}5")
+    else:
+        sheet.cell(5, sum_hk1_col, _decimal_to_excel_number(report.hk1_credits))
+        sheet.cell(5, sum_hk2_col, _decimal_to_excel_number(report.hk2_credits))
+        sheet.cell(5, sum_year_col, _decimal_to_excel_number(report.year_credits))
+
+    for idx, stu in enumerate(report.students, start=1):
+        row_num = 5 + idx
+        base_values = [idx, stu.student_id, stu.full_name, stu.group_no, stu.class_label, stu.dob]
+        for col_idx, val in enumerate(base_values, start=1):
+            c = sheet.cell(row_num, col_idx, val)
+            _copy_style(style_r6_base[col_idx - 1], c)
+
+        for code, _group in course_order:
+            left_col, right_col = course_columns[code]
+            course_cell = stu.course_cells[code]
+
+            left_c = sheet.cell(row_num, left_col, course_cell.history_text or None)
+            _copy_style(style_r6_l, left_c)
+            left_c.number_format = "@"
+
+            right_val = course_cell.final_value
+            if isinstance(right_val, Decimal):
+                right_c = sheet.cell(row_num, right_col, float(right_val))
+                _copy_style(style_r6_r, right_c)
+                right_c.number_format = "0.0"
+            else:
+                right_c = sheet.cell(row_num, right_col, right_val)
+                _copy_style(style_r6_r, right_c)
+
+        if value_mode == "formula":
+            if hk1_end_col >= hk1_start_col:
+                l_let, r_let = get_column_letter(hk1_start_col), get_column_letter(hk1_end_col)
+                hk1_val: object = f'=IFERROR(SUMPRODUCT({l_let}{row_num}:{r_let}{row_num},{l_let}5:{r_let}5)/{hk1_sum_letter}5,"")'
+            else:
+                hk1_val = ""
+            if hk2_start_col is not None and hk2_end_col is not None:
+                l_let, r_let = get_column_letter(hk2_start_col), get_column_letter(hk2_end_col)
+                hk2_val: object = f'=IFERROR(SUMPRODUCT({l_let}{row_num}:{r_let}{row_num},{l_let}5:{r_let}5)/{hk2_sum_letter}5,"")'
+            else:
+                hk2_val = ""
+            year_end = hk2_end_col if hk2_end_col is not None else hk1_end_col
+            if year_end >= hk1_start_col:
+                l_let, r_let = get_column_letter(hk1_start_col), get_column_letter(year_end)
+                year_val: object = f'=IFERROR(SUMPRODUCT({l_let}{row_num}:{r_let}{row_num},{l_let}5:{r_let}5)/{year_sum_letter}5,"")'
+            else:
+                year_val = ""
+        else:
+            hk1_val = float(stu.hk1_gpa) if stu.hk1_gpa is not None else None
+            hk2_val = float(stu.hk2_gpa) if stu.hk2_gpa is not None else None
+            year_val = float(stu.year_gpa) if stu.year_gpa is not None else None
+
+        for col_idx, val in ((sum_hk1_col, hk1_val), (sum_hk2_col, hk2_val), (sum_year_col, year_val)):
+            c = sheet.cell(row_num, col_idx, val)
+            _copy_style(style_r6_sum, c)
+            c.number_format = "0.0"
+
+    if output_cfg.include_audit_sheet:
+        audit_sheet = workbook.create_sheet(title=common_messages.AUDIT_SHEET_NAME)
+        audit_sheet.append(["STT", "Mức độ", "Mã lỗi", "Mã SV", "Mã môn", "Nội dung tiếng Việt", "Đã xử lý"])
+        for idx, anomaly in enumerate(report.anomalies, start=1):
+            audit_sheet.append(
+                [
+                    idx,
+                    anomaly.get("severity", ""),
+                    anomaly.get("issue_code", ""),
+                    anomaly.get("student_id") or "",
+                    anomaly.get("course_code") or "",
+                    anomaly.get("message_vi", ""),
+                    "Có" if anomaly.get("resolved") else "Chưa",
+                ]
+            )
+
+    try:
+        workbook.save(target_path)
+    except Exception as exc:
+        raise ExportError(
+            exporter_messages.OUTPUT_WRITE_FAILED.format(path=target_path, detail=str(exc))
+        ) from exc
+    finally:
+        workbook.close()
+
+    if value_mode == "formula" and output_cfg.recalc_with_libreoffice:
+        warning = _try_libreoffice_recalc(target_path)
+        if warning:
+            print(warning)
+
+    return target_path
