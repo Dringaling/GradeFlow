@@ -48,11 +48,16 @@ def _write_score_sheet(path: Path, *, object_code: str, official_name: str, pass
     return path
 
 
-def test_release_sh_auto_bumps_and_commits_uv_lock_when_out_of_sync(tmp_path: Path) -> None:
-    """release.sh runs `uv lock` and commits uv.lock with a dedicated message before make test/tag."""
+def test_release_sh_auto_bumps_pyproject_and_uv_lock_before_test_and_tag(tmp_path: Path) -> None:
+    """release.sh bumps pyproject.toml and uv.lock to match TAG and commits them before make test/tag."""
     release_script = REPO_ROOT / "scripts" / "release.sh"
-    current_ver = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-    tag = f"v{current_ver}"
+    pyproject_path = REPO_ROOT / "pyproject.toml"
+    orig_pyproject = pyproject_path.read_text(encoding="utf-8")
+    current_ver = tomllib.loads(orig_pyproject)["project"]["version"]
+    parts = [int(p) for p in current_ver.split(".")]
+    next_ver = f"{parts[0]}.{parts[1]}.{parts[2] + 1}"
+    next_tag = f"v{next_ver}"
+
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir(parents=True)
     log_file = tmp_path / "release.log"
@@ -88,21 +93,26 @@ exit 0
     make_stub.chmod(0o755)
 
     env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
-    res = subprocess.run(
-        ["bash", str(release_script), tag],
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert res.returncode == 0, res.stderr
+    try:
+        res = subprocess.run(
+            ["bash", str(release_script), next_tag],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, res.stderr
+        assert tomllib.loads(pyproject_path.read_text(encoding="utf-8"))["project"]["version"] == next_ver
+    finally:
+        pyproject_path.write_text(orig_pyproject, encoding="utf-8")
+
     lines = log_file.read_text(encoding="utf-8").splitlines()
     assert "uv lock --check" in lines
     assert "uv lock" in lines
-    assert "git add uv.lock" in lines
-    expected_commit = f"git commit -m chores: bump release version {current_ver} in uv.lock"
+    assert "git add pyproject.toml uv.lock" in lines
+    expected_commit = f"git commit -m chores: bump release version {next_ver}"
     assert expected_commit in lines
     assert lines.index(expected_commit) < lines.index("make test")
-    assert lines.index("make test") < lines.index(f"git tag -a {tag} -m Release {tag}")
+    assert lines.index("make test") < lines.index(f"git tag -a {next_tag} -m Release {next_tag}")
 
 
 def test_handle_import_auto_creates_missing_class_config_and_preserves_existing(tmp_path: Path) -> None:

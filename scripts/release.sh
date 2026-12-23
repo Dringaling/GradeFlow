@@ -33,24 +33,39 @@ fi
 
 cd "$GRADEFLOW_ROOT"
 
-EXPECTED_VERSION="${TAG#v}"
-PYPROJECT_VERSION="$(python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text("utf-8"))["project"]["version"])')"
-if [ "$PYPROJECT_VERSION" != "$EXPECTED_VERSION" ]; then
-    echo "[Lỗi] Phiên bản trong pyproject.toml ('$PYPROJECT_VERSION') không khớp với tag '$TAG' (cần '$EXPECTED_VERSION')." >&2
-    echo "Hãy cập nhật version trong pyproject.toml và commit trước khi chạy release." >&2
-    exit 1
-fi
-
 if [ -n "$(git status --porcelain)" ]; then
     echo "[Lỗi] Working tree chưa sạch. Hãy commit hoặc stash mọi thay đổi trước khi release '$TAG'." >&2
     exit 1
 fi
 
+EXPECTED_VERSION="${TAG#v}"
+PYPROJECT_VERSION="$(python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text("utf-8"))["project"]["version"])')"
+RELEASE_BUMPED=0
+
+if [ "$PYPROJECT_VERSION" != "$EXPECTED_VERSION" ]; then
+    echo "[Sync] Nâng version trong pyproject.toml: '$PYPROJECT_VERSION' -> '$EXPECTED_VERSION'..."
+    python3 -c '
+import pathlib, re, sys
+ver = sys.argv[1]
+p = pathlib.Path("pyproject.toml")
+text = p.read_text(encoding="utf-8")
+new_text, count = re.subn(r"(?m)^(version\s*=\s*\")[^\"]+(\")", rf"\g<1>{ver}\g<2>", text, count=1)
+if count != 1:
+    raise SystemExit("Không tìm thấy dòng version trong pyproject.toml")
+p.write_text(new_text, encoding="utf-8")
+' "$EXPECTED_VERSION"
+    RELEASE_BUMPED=1
+fi
+
 if ! uv lock --check >/dev/null 2>&1; then
     echo "[Sync] Cập nhật uv.lock theo phiên bản '$EXPECTED_VERSION'..."
     uv lock
-    git add uv.lock
-    git commit -m "chores: bump release version $EXPECTED_VERSION in uv.lock"
+    RELEASE_BUMPED=1
+fi
+
+if [ "$RELEASE_BUMPED" -eq 1 ]; then
+    git add pyproject.toml uv.lock
+    git commit -m "chores: bump release version $EXPECTED_VERSION"
 fi
 
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null 2>&1; then
