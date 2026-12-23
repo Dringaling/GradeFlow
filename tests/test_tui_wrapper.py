@@ -45,12 +45,13 @@ def test_build_themed_env_includes_sls08_colors() -> None:
 
 
 def test_fzf_cancel_raises_user_cancelled() -> None:
-    """Exit code 130 from fzf (Esc/Ctrl-C) raises UserCancelledError cleanly."""
+    """Exit code 130 from fzf (Esc/Ctrl-C) raises UserCancelledError cleanly and passes UTF-8 encoding."""
     completed = subprocess.CompletedProcess(args=["fzf"], returncode=130, stdout="", stderr="")
     with patch("gradeflow.tui_fzf.resolve_binary_path", return_value=Path("/usr/bin/fzf")):
-        with patch("gradeflow.tui_fzf.subprocess.run", return_value=completed):
+        with patch("gradeflow.tui_fzf.subprocess.run", return_value=completed) as mock_run:
             with pytest.raises(UserCancelledError):
                 fzf_select_one(["item1", "item2"], prompt="Chọn: ")
+    assert mock_run.call_args.kwargs.get("encoding") == "utf-8"
 
 
 def test_gum_confirm_returns_boolean() -> None:

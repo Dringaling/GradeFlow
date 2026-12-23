@@ -146,12 +146,19 @@ try {
     Write-Host "[5/6] Kiem tra loi tat Desktop (GradeFlow.lnk)..."
     $desktopDir   = [Environment]::GetFolderPath("Desktop")
     $shortcutPath = Join-Path $desktopDir "GradeFlow.lnk"
-    $batPath      = Join-Path $GradeFlowRoot "gradeflow.bat"
+    $ps1Path      = Join-Path $GradeFlowRoot "scripts\gradeflow.ps1"
     $icoPath      = Join-Path $GradeFlowRoot "assets\icons\gradeflow.ico"
     if (-not (Test-Path $shortcutPath)) {
         $shell    = New-Object -ComObject WScript.Shell
         $shortcut = $shell.CreateShortcut($shortcutPath)
-        $shortcut.TargetPath       = $batPath
+        $wtCmd = Get-Command wt.exe -ErrorAction SilentlyContinue
+        if ($wtCmd) {
+            $shortcut.TargetPath = $wtCmd.Source
+            $shortcut.Arguments  = "-d `"$GradeFlowRoot`" powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ps1Path`""
+        } else {
+            $shortcut.TargetPath = "powershell.exe"
+            $shortcut.Arguments  = "-NoProfile -ExecutionPolicy Bypass -File `"$ps1Path`""
+        }
         $shortcut.WorkingDirectory = $GradeFlowRoot
         $shortcut.Description      = "GradeFlow - Cong cu tong hop bang diem Excel/SQLite"
         if (Test-Path $icoPath) {
