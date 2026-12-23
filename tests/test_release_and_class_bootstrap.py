@@ -48,8 +48,8 @@ def _write_score_sheet(path: Path, *, object_code: str, official_name: str, pass
     return path
 
 
-def test_release_sh_aborts_when_uv_lock_is_out_of_sync(tmp_path: Path) -> None:
-    """release.sh runs `uv lock --check` and aborts before make test/tag if out of sync."""
+def test_release_sh_auto_bumps_and_commits_uv_lock_when_out_of_sync(tmp_path: Path) -> None:
+    """release.sh runs `uv lock` and commits uv.lock with a dedicated message before make test/tag."""
     release_script = REPO_ROOT / "scripts" / "release.sh"
     current_ver = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     tag = f"v{current_ver}"
@@ -59,14 +59,23 @@ def test_release_sh_aborts_when_uv_lock_is_out_of_sync(tmp_path: Path) -> None:
 
     git_stub = fake_bin / "git"
     git_stub.write_text(
-        "#!/usr/bin/env bash\nset -euo pipefail\nif [ \"$1\" = \"status\" ]; then exit 0; fi\nif [ \"$1\" = \"rev-parse\" ]; then exit 1; fi\nexit 0\n",
+        f"""#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1" = "status" ]; then exit 0; fi
+if [ "$1" = "rev-parse" ]; then exit 1; fi
+printf 'git %s\\n' "$*" >> '{log_file}'
+""",
         encoding="utf-8",
     )
     git_stub.chmod(0o755)
 
     uv_stub = fake_bin / "uv"
     uv_stub.write_text(
-        f"#!/usr/bin/env bash\nprintf 'uv %s\\n' \"$*\" >> '{log_file}'\nexit 1\n",
+        f"""#!/usr/bin/env bash
+printf 'uv %s\\n' "$*" >> '{log_file}'
+if [ "$1" = "lock" ] && [ "${{2:-}}" = "--check" ]; then exit 1; fi
+exit 0
+""",
         encoding="utf-8",
     )
     uv_stub.chmod(0o755)
@@ -85,11 +94,15 @@ def test_release_sh_aborts_when_uv_lock_is_out_of_sync(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
     )
-    assert res.returncode != 0
-    assert "uv lock" in (res.stderr + res.stdout).lower()
-    log_text = log_file.read_text(encoding="utf-8") if log_file.exists() else ""
-    assert "uv lock --check" in log_text
-    assert "make test" not in log_text
+    assert res.returncode == 0, res.stderr
+    lines = log_file.read_text(encoding="utf-8").splitlines()
+    assert "uv lock --check" in lines
+    assert "uv lock" in lines
+    assert "git add uv.lock" in lines
+    expected_commit = f"git commit -m chores: bump release version {current_ver} in uv.lock"
+    assert expected_commit in lines
+    assert lines.index(expected_commit) < lines.index("make test")
+    assert lines.index("make test") < lines.index(f"git tag -a {tag} -m Release {tag}")
 
 
 def test_handle_import_auto_creates_missing_class_config_and_preserves_existing(tmp_path: Path) -> None:

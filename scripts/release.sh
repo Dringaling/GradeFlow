@@ -41,14 +41,16 @@ if [ "$PYPROJECT_VERSION" != "$EXPECTED_VERSION" ]; then
     exit 1
 fi
 
-if ! uv lock --check >/dev/null 2>&1; then
-    echo "[Lỗi] File uv.lock chưa đồng bộ với pyproject.toml. Hãy chạy 'uv lock', commit uv.lock rồi chạy release lại." >&2
-    exit 1
-fi
-
 if [ -n "$(git status --porcelain)" ]; then
     echo "[Lỗi] Working tree chưa sạch. Hãy commit hoặc stash mọi thay đổi trước khi release '$TAG'." >&2
     exit 1
+fi
+
+if ! uv lock --check >/dev/null 2>&1; then
+    echo "[Sync] Cập nhật uv.lock theo phiên bản '$EXPECTED_VERSION'..."
+    uv lock
+    git add uv.lock
+    git commit -m "chores: bump release version $EXPECTED_VERSION in uv.lock"
 fi
 
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null 2>&1; then
