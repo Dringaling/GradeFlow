@@ -50,13 +50,15 @@ def _write_score_sheet(path: Path, *, object_code: str, official_name: str, pass
 
 def test_release_sh_auto_bumps_pyproject_and_uv_lock_before_test_and_tag(tmp_path: Path) -> None:
     """release.sh bumps pyproject.toml and uv.lock to match TAG and commits them before make test/tag."""
-    release_script = REPO_ROOT / "scripts" / "release.sh"
-    pyproject_path = REPO_ROOT / "pyproject.toml"
-    orig_pyproject = pyproject_path.read_text(encoding="utf-8")
-    current_ver = tomllib.loads(orig_pyproject)["project"]["version"]
-    parts = [int(p) for p in current_ver.split(".")]
-    next_ver = f"{parts[0]}.{parts[1]}.{parts[2] + 1}"
-    next_tag = f"v{next_ver}"
+    fake_repo = tmp_path / "repo"
+    (fake_repo / "scripts").mkdir(parents=True)
+    release_script = fake_repo / "scripts" / "release.sh"
+    release_script.write_text((REPO_ROOT / "scripts" / "release.sh").read_text(encoding="utf-8"), encoding="utf-8")
+    release_script.chmod(0o755)
+    pyproject_path = fake_repo / "pyproject.toml"
+    pyproject_path.write_text('[project]\nname = "gradeflow"\nversion = "0.1.0"\n', encoding="utf-8")
+    next_ver = "0.1.1"
+    next_tag = "v0.1.1"
 
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir(parents=True)
@@ -93,17 +95,14 @@ exit 0
     make_stub.chmod(0o755)
 
     env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
-    try:
-        res = subprocess.run(
-            ["bash", str(release_script), next_tag],
-            env=env,
-            capture_output=True,
-            text=True,
-        )
-        assert res.returncode == 0, res.stderr
-        assert tomllib.loads(pyproject_path.read_text(encoding="utf-8"))["project"]["version"] == next_ver
-    finally:
-        pyproject_path.write_text(orig_pyproject, encoding="utf-8")
+    res = subprocess.run(
+        ["bash", str(release_script), next_tag],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+    assert tomllib.loads(pyproject_path.read_text(encoding="utf-8"))["project"]["version"] == next_ver
 
     lines = log_file.read_text(encoding="utf-8").splitlines()
     assert "uv lock --check" in lines

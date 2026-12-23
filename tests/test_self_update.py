@@ -258,22 +258,35 @@ def test_self_update_aborts_cleanly_on_corrupt_archive(tmp_path: Path) -> None:
 
 
 def test_release_sh_rejects_version_mismatch(tmp_path: Path) -> None:
-    """scripts/release.sh rejects a tag that does not match pyproject.toml version."""
+    """scripts/release.sh auto-bumps pyproject.toml and uv.lock in an isolated repo copy."""
+    fake_repo = tmp_path / "repo"
+    (fake_repo / "scripts").mkdir(parents=True)
+    release_copy = fake_repo / "scripts" / "release.sh"
+    release_copy.write_text((REPO_ROOT / "scripts" / "release.sh").read_text(encoding="utf-8"), encoding="utf-8")
+    release_copy.chmod(0o755)
+    (fake_repo / "pyproject.toml").write_text('[project]\nname = "gradeflow"\nversion = "0.1.0"\n', encoding="utf-8")
+
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     git_stub = fake_bin / "git"
-    git_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    git_stub.write_text("#!/usr/bin/env bash\nif [ \"$1\" = \"status\" ]; then exit 0; fi\nif [ \"$1\" = \"rev-parse\" ]; then exit 1; fi\nexit 0\n", encoding="utf-8")
     git_stub.chmod(0o755)
+    uv_stub = fake_bin / "uv"
+    uv_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    uv_stub.chmod(0o755)
+    make_stub = fake_bin / "make"
+    make_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    make_stub.chmod(0o755)
 
     env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
     res = subprocess.run(
-        ["bash", str(REPO_ROOT / "scripts" / "release.sh"), "v9.9.9"],
+        ["bash", str(release_copy), "v9.9.9"],
         env=env,
         capture_output=True,
         text=True,
     )
-    assert res.returncode != 0
-    assert "pyproject.toml" in res.stderr or "version" in res.stderr.lower()
+    assert res.returncode == 0, res.stderr
+    assert 'version = "9.9.9"' in (fake_repo / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_windows_bat_and_powershell_scripts_exist_with_required_steps() -> None:

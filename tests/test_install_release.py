@@ -84,10 +84,25 @@ def test_release_sh_rejects_invalid_or_missing_tag(tmp_path: Path) -> None:
         assert "tag" in res.stderr.lower() or "vX.Y.Z" in res.stderr
 
 
+def _make_isolated_release_repo(tmp_path: Path, version: str = "0.1.0") -> Path:
+    """Copy scripts/release.sh into an isolated tmp_path repo so tests never touch real files."""
+    fake_repo = tmp_path / "repo"
+    (fake_repo / "scripts").mkdir(parents=True, exist_ok=True)
+    release_copy = fake_repo / "scripts" / "release.sh"
+    release_copy.write_text((REPO_ROOT / "scripts" / "release.sh").read_text(encoding="utf-8"), encoding="utf-8")
+    release_copy.chmod(0o755)
+    (fake_repo / "pyproject.toml").write_text(
+        f'[project]\nname = "gradeflow"\nversion = "{version}"\n',
+        encoding="utf-8",
+    )
+    return release_copy
+
+
 def test_release_sh_rejects_dirty_tree_and_existing_tag_and_test_failure(tmp_path: Path) -> None:
     """scripts/release.sh aborts safely when tree is dirty, tag exists, or make test fails."""
-    release_script = REPO_ROOT / "scripts" / "release.sh"
+    release_script = _make_isolated_release_repo(tmp_path, version="1.0.0")
     fake_bin = tmp_path / "bin"
+    _write_fake_bin(fake_bin, "uv", "exit 0")
 
     # 1. Dirty tree
     _write_fake_bin(
@@ -121,14 +136,12 @@ def test_release_sh_rejects_dirty_tree_and_existing_tag_and_test_failure(tmp_pat
 
 def test_release_sh_happy_path_tags_and_pushes(tmp_path: Path) -> None:
     """When clean, new tag, and tests pass, release.sh creates annotated tag and pushes it."""
-    import tomllib
-
-    release_script = REPO_ROOT / "scripts" / "release.sh"
-    current_ver = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-    tag = f"v{current_ver}"
+    tag = "v0.1.0"
+    release_script = _make_isolated_release_repo(tmp_path, version="0.1.0")
     fake_bin = tmp_path / "bin"
     log_file = tmp_path / "release.log"
 
+    _write_fake_bin(fake_bin, "uv", "exit 0")
     _write_fake_bin(
         fake_bin,
         "git",
