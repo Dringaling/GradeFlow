@@ -213,6 +213,9 @@ def package_release(
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for scripts/package_release.py."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         description="Đóng gói bản phát hành GradeFlow có cấu trúc thư mục GradeFlow-vX.Y.Z/ và sẵn binary vendor."
     )

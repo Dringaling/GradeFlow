@@ -200,6 +200,9 @@ def install_vendor_binary(spec: VendorSpec, root_dir: Path, *, force: bool = Fal
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for fetching pinned vendor binaries."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         description="Tải và xác thực SHA-256 cho binary fzf và gum vào thư mục vendor/{os}/{tool}/{arch}/."
     )

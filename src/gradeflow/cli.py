@@ -483,6 +483,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     Output:
         Integer process exit code (0 on success, non-zero on error).
     """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
     ensure_local_configs(Path.cwd())

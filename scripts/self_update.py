@@ -196,6 +196,9 @@ def check_and_update(
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Kiểm tra và tự động cập nhật GradeFlow theo mô hình A-B.")
     parser.add_argument(
         "--root",

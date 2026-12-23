@@ -81,6 +81,8 @@ jobs:
 
   package-windows-x86_64:
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
     steps:
       - name: Checkout repository (SHA-256)
         shell: bash

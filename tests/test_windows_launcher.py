@@ -19,6 +19,7 @@ def test_windows_scripts_have_utf8_bom_and_crlf() -> None:
 
     assert b"\r\n" in bat_bytes, "gradeflow.bat must use CRLF line endings"
     assert b"\n" not in bat_bytes.replace(b"\r\n", b""), "gradeflow.bat must not contain bare LF"
+    bat_bytes.decode("ascii")  # gradeflow.bat must stay 100% pure ASCII for cmd.exe safety
 
 
 def test_gradeflow_bat_avoids_block_errorlevel_bug_and_wt_detaching() -> None:
@@ -58,7 +59,24 @@ def test_release_workflow_runs_real_windows_smoke_test() -> None:
     """release.yml runs package-windows-x86_64 on windows-latest with PowerShell ParseFile and CLI smoke test."""
     workflow = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "windows-latest" in workflow
+    assert "PYTHONUTF8" in workflow
     assert "ParseFile" in workflow
     assert "fzf.exe" in workflow
     assert "gum.exe" in workflow
     assert "uv run gradeflow --help" in workflow
+
+
+def test_scripts_handle_cp1252_console_without_unicode_encode_error() -> None:
+    """CLI scripts reconfigure stdout/stderr to UTF-8 so Vietnamese output never crashes under cp1252."""
+    import os
+    import subprocess
+    import sys
+
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    for script in ("scripts/fetch_vendor.py", "scripts/package_release.py", "scripts/self_update.py"):
+        res = subprocess.run(
+            [sys.executable, str(REPO_ROOT / script), "--help"],
+            env=env,
+            capture_output=True,
+        )
+        assert res.returncode == 0, f"{script} crashed under cp1252: {res.stderr!r}"
