@@ -740,6 +740,7 @@ def _run_interactive_menu(root_dir: Path) -> int:
             ],
             prompt="GradeFlow > ",
             header=cli_messages.MENU_TITLE,
+            preview_cmd=_build_dict_preview_cmd("MENU_PREVIEWS"),
             root_dir=root_dir,
         )
         action = action_line.split("\t", 1)[0].strip()
@@ -759,6 +760,7 @@ def _run_interactive_menu(root_dir: Path) -> int:
             mode_line = fzf_select_one(
                 [cli_messages.EXPORT_MODE_VALUES, cli_messages.EXPORT_MODE_FORMULA],
                 prompt="Chế độ xuất > ",
+                preview_cmd=_build_dict_preview_cmd("EXPORT_MODE_PREVIEWS"),
                 root_dir=root_dir,
             )
             mode = mode_line.split("\t", 1)[0].strip()
@@ -773,6 +775,7 @@ def _run_interactive_menu(root_dir: Path) -> int:
             mode_line = fzf_select_one(
                 [cli_messages.EXPORT_MODE_VALUES, cli_messages.EXPORT_MODE_FORMULA],
                 prompt="Chế độ xuất > ",
+                preview_cmd=_build_dict_preview_cmd("EXPORT_MODE_PREVIEWS"),
                 root_dir=root_dir,
             )
             mode = mode_line.split("\t", 1)[0].strip()

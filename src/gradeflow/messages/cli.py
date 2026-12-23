@@ -14,14 +14,95 @@ INPUT_DIR_NOT_FOUND = "Không tìm thấy thư mục input của lớp: {path}."
 NO_CLASSES_FOUND = "Chưa có thư mục lớp nào trong '{path}'."
 NO_SCORE_SHEETS_FOUND = "Không tìm thấy file bảng điểm .xlsx nào trong '{path}'."
 MENU_TITLE = "Chọn thao tác GradeFlow:"
-MENU_ALL = "all\tChạy trọn bộ A-Z (import -> trích ĐVHT -> kiểm tra -> xuất file)"
-MENU_IMPORT = "import\tNạp bảng điểm học phần vào SQLite"
-MENU_EXTRACT = "extract-example\tTrích Số ĐVHT từ output_example/"
-MENU_CHECK = "check\tRà soát cảnh báo & ghi đè thủ công"
-MENU_EXPORT = "export\tXuất bảng điểm tổng hợp (.xlsx)"
-MENU_POLICY_FMT = "policy\tChuyển đổi cách tính điểm (Hiện tại: {label})"
-MENU_COURSES = "courses\tCấu hình môn học (loại điểm & ngưỡng Đạt)"
+MENU_ALL = "all\t[A-Z] Chạy trọn bộ (import → trích ĐVHT → kiểm tra → xuất file)"
+MENU_IMPORT = "import\t1. Nạp bảng điểm học phần vào SQLite"
+MENU_EXTRACT = "extract-example\t2. Trích Số ĐVHT từ thư mục output_example/"
+MENU_CHECK = "check\t3. Rà soát cảnh báo & ghi đè thủ công"
+MENU_EXPORT = "export\t4. Xuất bảng điểm tổng hợp (.xlsx)"
+MENU_POLICY_FMT = "policy\t5. Chuyển đổi cách tính điểm (Hiện tại: {label})"
+MENU_COURSES = "courses\t6. Cấu hình môn học (loại điểm & ngưỡng Đạt)"
 MENU_EXIT = "exit\tThoát"
+MENU_PREVIEWS = {
+    "all": (
+        "[A-Z] Chạy trọn bộ\n\n"
+        "Mục đích:\n"
+        "  Xóa DB cũ của lớp rồi chạy liên tiếp 4 bước:\n"
+        "  1. Nạp bảng điểm → 2. Trích ĐVHT (nếu có) → 3. Kiểm tra → 4. Xuất Excel.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi bạn đã chép đủ file bảng điểm vào input/ và muốn ra file tổng hợp ngay.\n\n"
+        "Ví dụ:\n"
+        "  Có file điểm mônA (MONA) của sinh_viên_A (MSV_A) trong input/LOP1/.\n"
+        "  Chọn [A-Z] → nhận ngay file Excel tổng hợp LOP1_YYYYMMDD_01.xlsx."
+    ),
+    "import": (
+        "1. Nạp bảng điểm học phần vào SQLite\n\n"
+        "Mục đích:\n"
+        "  Đọc tất cả file .xlsx trong input/<lớp>/, tự tạo cấu hình lớp nếu thiếu,\n"
+        "  và lưu lịch sử điểm gốc vào SQLite.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi vừa thêm file bảng điểm mới hoặc muốn cập nhật điểm thi lại.\n\n"
+        "Ví dụ:\n"
+        "  sinh_viên_A (MSV_A) có điểm mônA (MONA) lần 1 là 4.5, lần 2 là 6.5.\n"
+        "  Hệ thống lưu riêng cả 2 lần thi thay vì ghi đè mất lịch sử."
+    ),
+    "extract-example": (
+        "2. Trích Số ĐVHT từ thư mục output_example/\n\n"
+        "Mục đích:\n"
+        "  Đọc file bảng điểm mẫu để lấy Số ĐVHT của từng môn và báo nếu lệch\n"
+        "  so với config/courses.toml.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi có file bảng điểm tổng hợp mẫu và muốn kiểm tra/cập nhật nhanh ĐVHT.\n\n"
+        "Ví dụ:\n"
+        "  File mẫu ghi mônA (MONA) có 3 ĐVHT nhưng courses.toml đang trống.\n"
+        "  Chạy bước này sẽ gợi ý cập nhật MONA = 3 vào courses.toml."
+    ),
+    "check": (
+        "3. Rà soát cảnh báo & ghi đè thủ công\n\n"
+        "Mục đích:\n"
+        "  Hiển thị các cảnh báo chưa xử lý (lệch công thức, thiếu điểm, trùng lần thi)\n"
+        "  và cho phép ghi đè thủ công (vd: nhập 'K').\n\n"
+        "Khi nào nên dùng:\n"
+        "  Sau khi nạp bảng điểm (bước 1) để kiểm tra dữ liệu trước khi xuất file.\n\n"
+        "Ví dụ:\n"
+        "  sinh_viên_A (MSV_A) bị vắng thi mônA (MONA) cần ghi 'K' thủ công.\n"
+        "  Dùng mục này để lưu ghi đè mà không sửa file điểm gốc."
+    ),
+    "export": (
+        "4. Xuất bảng điểm tổng hợp (.xlsx)\n\n"
+        "Mục đích:\n"
+        "  Tổng hợp điểm từ SQLite theo cấu hình hiện tại (cách tính điểm, loại môn,\n"
+        "  ngưỡng Đạt) và xuất ra file Excel trong output/.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Sau khi đã nạp điểm xong, hoặc sau khi vừa đổi cấu hình ở mục 5 hoặc 6.\n\n"
+        "Ví dụ:\n"
+        "  Vừa đổi mônA (MONA) từ numeric sang pass_fail ở mục 6.\n"
+        "  Chỉ cần chạy lại bước 4 để xuất Excel mới (không cần nạp lại)."
+    ),
+    "policy": (
+        "5. Chuyển đổi cách tính điểm (môn chưa có điểm)\n\n"
+        "Mục đích:\n"
+        "  Chọn cách xử lý mẫu số ĐVHT khi sinh viên hoặc cả lớp chưa có điểm\n"
+        "  (lưu chung trong config/rules.toml).\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi cần chuyển giữa tính 0đ, bỏ qua theo từng sinh viên, hoặc chỉ bỏ qua\n"
+        "  môn khi cả lớp chưa có file bảng điểm.\n\n"
+        "Ví dụ:\n"
+        "  mônA (MONA, 2 ĐVHT) chưa có điểm của sinh_viên_A (MSV_A).\n"
+        "  Chọn treat_as_zero thì tính 0đ; chọn exclude_from_denom thì bỏ 2 ĐVHT."
+    ),
+    "courses": (
+        "6. Cấu hình môn học (loại điểm & ngưỡng Đạt)\n\n"
+        "Mục đích:\n"
+        "  Đổi từng môn giữa điểm số (numeric, tính TBC) và Đạt/Không đạt (pass_fail,\n"
+        "  không tính TBC), đồng thời đặt ngưỡng điểm Đạt riêng (mặc định 4.0).\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi có môn chỉ xét Đ/KĐ hoặc có mức Đạt khác thường (vd: >= 5.0).\n\n"
+        "Ví dụ:\n"
+        "  mônA (MONA) đặt pass_fail và ngưỡng Đạt = 5.0.\n"
+        "  sinh_viên_A (MSV_A) được 4.5 -> KĐ; thi lại 6.0 -> Đ (lịch sử: 'KĐ; Đ')."
+    ),
+    "exit": "",
+}
 POLICY_SUBMENU_HEADER = "Chuyển đổi cách tính điểm môn chưa có điểm (Hiện tại: {label}):"
 POLICY_LABELS = {
     "treat_as_zero": "treat_as_zero — Tính 0đ cho môn chưa có điểm",
@@ -31,20 +112,34 @@ POLICY_LABELS = {
 POLICY_PREVIEWS = {
     "treat_as_zero": (
         "Chế độ: treat_as_zero\n\n"
-        "Coi các môn chưa thi, bỏ thi, hoặc lỗi thành 0đ và vẫn giữ ĐVHT\n"
-        "trong mẫu số khi tính điểm tổng kết (TBC Kỳ 1, Kỳ 2, Cả năm)."
+        "Mục đích:\n"
+        "  Coi mọi môn chưa có điểm là 0đ và vẫn giữ nguyên ĐVHT trong mẫu số TBC.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi bảng điểm đã đầy đủ và sinh viên thiếu điểm bị tính 0đ.\n\n"
+        "Ví dụ:\n"
+        "  sinh_viên_A (MSV_A) có MONA (2 ĐVHT) = 8.0, MONB (3 ĐVHT) chưa thi.\n"
+        "  TBC = (8.0 × 2 + 0 × 3) / (2 + 3) = 3.2."
     ),
     "exclude_from_denom": (
         "Chế độ: exclude_from_denom\n\n"
-        "Bỏ qua các môn chưa có điểm của từng sinh viên (loại ĐVHT môn đó\n"
-        "khỏi mẫu số của riêng sinh viên chưa có điểm)."
+        "Mục đích:\n"
+        "  Bỏ qua môn chưa có điểm của từng sinh viên (loại ĐVHT môn đó khỏi mẫu số).\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi đang tổng hợp giữa kỳ hoặc sinh viên được hoãn thi hợp lệ.\n\n"
+        "Ví dụ:\n"
+        "  sinh_viên_A (MSV_A) có MONA (2 ĐVHT) = 8.0, mônB chưa có điểm.\n"
+        "  TBC = (8.0 × 2) / 2 = 8.0."
     ),
     "exclude_class_ungraded": (
         "Chế độ: exclude_class_ungraded\n\n"
-        "Bỏ qua các môn chưa có điểm NHƯNG CHỈ KHI cả lớp đều chưa có\n"
-        "file bảng điểm thi của môn đó.\n"
-        "Nếu môn đã có file bảng điểm trong input/ -> sinh viên thiếu điểm\n"
-        "vẫn bị tính 0đ như treat_as_zero."
+        "Mục đích:\n"
+        "  Chỉ bỏ qua môn khi CẢ LỚP đều chưa có file điểm của môn đó.\n"
+        "  Nếu môn đã có file điểm -> SV thiếu điểm vẫn bị tính 0đ.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi mới nộp bảng điểm một số môn và muốn tính chính xác các môn đã thi.\n\n"
+        "Ví dụ:\n"
+        "  Cả lớp đã thi mônA (MONA, 2 ĐVHT) nhưng chưa có file mônB.\n"
+        "  sinh_viên_A (MSV_A) thiếu điểm MONA -> vẫn tính 0đ cho MONA; MONB được bỏ qua."
     ),
 }
 POLICY_UPDATED = "[Cấu hình] Đã chuyển cách tính điểm sang: {label}."
@@ -55,6 +150,26 @@ ALL_POLICY_NOTICE = (
 )
 EXPORT_MODE_VALUES = "values\tDữ liệu thuần (khuyên dùng — mở xem số ngay)"
 EXPORT_MODE_FORMULA = "formula\tCông thức Excel động (=SUM, =SUMPRODUCT)"
+EXPORT_MODE_PREVIEWS = {
+    "values": (
+        "Chế độ xuất: values (Dữ liệu thuần)\n\n"
+        "Mục đích:\n"
+        "  Ghi sẵn kết quả ĐVHT tổng và điểm TBC đã tính chính xác bằng Decimal.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khuyên dùng khi gửi bảng điểm chính thức hoặc mở xem ngay không cần Excel.\n\n"
+        "Ví dụ:\n"
+        "  Ô TBC của sinh_viên_A (MSV_A) với mônA (MONA) hiện thẳng số 8.0."
+    ),
+    "formula": (
+        "Chế độ xuất: formula (Công thức Excel)\n\n"
+        "Mục đích:\n"
+        "  Ghi công thức Excel động (=SUM, =SUMPRODUCT/...) để tự tính lại khi sửa.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi bạn muốn mở Excel chỉnh thử điểm mônA (MONA) và xem TBC tự đổi.\n\n"
+        "Ví dụ:\n"
+        "  Ô TBC của sinh_viên_A (MSV_A) chứa =IFERROR(SUMPRODUCT(...)/..., \"\")."
+    ),
+}
 NO_ANOMALIES = "Không có cảnh báo nào chưa xử lý cho lớp {class_key}."
 EXAMPLE_DIR_MISSING = "Không tìm thấy thư mục mẫu '{path}'."
 NO_EXAMPLE_FILES = "Không có file .xlsx nào trong '{path}'."
@@ -74,31 +189,42 @@ COURSES_SCORE_TYPE_LABELS = {
 COURSES_SCORE_TYPE_PREVIEWS = {
     "numeric": (
         "Loại điểm: numeric (Điểm số)\n\n"
-        "- CÓ tính vào điểm tổng kết (TBC Kỳ 1, Kỳ 2, Cả năm).\n"
-        "- Hiển thị điểm số gốc ở cột chính.\n"
-        "- Bắt buộc có Số ĐVHT khi xuất báo cáo."
+        "Mục đích:\n"
+        "  Ghi nhận môn bằng điểm số và CÓ tính vào điểm tổng kết TBC.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Dùng cho các môn tính tín chỉ/ĐVHT bình thường.\n\n"
+        "Ví dụ:\n"
+        "  mônA (MONA, 2 ĐVHT): sinh_viên_A (MSV_A) được 7.5 -> hiện 7.5 và cộng vào TBC."
     ),
     "pass_fail": (
         "Loại điểm: pass_fail (Đạt / Không đạt)\n\n"
-        "- KHÔNG tính vào điểm tổng kết (TBC).\n"
-        "- Quy đổi hiển thị Đ / KĐ dựa theo ngưỡng Đạt của môn\n"
-        "  (mặc định kế thừa từ rules.toml: 4.0).\n"
-        "- Giữ nguyên vị trí cột nhưng để trống ô ĐVHT hàng 5."
+        "Mục đích:\n"
+        "  Quy đổi điểm sang Đ/KĐ theo ngưỡng Đạt và KHÔNG tính vào điểm tổng kết TBC.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Dùng cho môn điều kiện/GDTC hoặc môn chỉ xét Đ/KĐ.\n\n"
+        "Ví dụ:\n"
+        "  mônA (MONA) đặt pass_fail, ngưỡng 5.0: sinh_viên_A (MSV_A) 4.5 -> KĐ, 6.0 -> Đ."
     ),
     "back": "Quay lại menu trước đó (tương đương nhấn phím Esc).",
 }
 COURSES_DETAIL_PREVIEWS = {
     "score_type": (
-        "Chuyển đổi giữa hai loại điểm:\n"
-        "- numeric: CÓ tính vào điểm tổng kết TBC.\n"
-        "- pass_fail: KHÔNG tính vào TBC, xuất Đ/KĐ.\n\n"
-        "Cấu hình lưu theo từng môn trong config/courses.toml (dùng chung mọi lớp)."
+        "Chuyển đổi loại điểm của môn\n\n"
+        "Mục đích:\n"
+        "  Chuyển qua lại giữa numeric (có tính TBC) và pass_fail (không tính TBC).\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi môn học cần chuyển sang xét Đ/KĐ hoặc ngược lại (dùng chung mọi lớp).\n\n"
+        "Ví dụ:\n"
+        "  Chuyển mônA (MONA) sang pass_fail -> cột vẫn giữ nguyên nhưng bỏ ĐVHT hàng 5."
     ),
     "pass_threshold": (
-        "Cài đặt ngưỡng điểm tối thiểu coi là 'Đ' (Đạt) cho môn này.\n\n"
-        "- Nhập số từ 0 đến 10 (nhận cả dấu ',' hoặc '.').\n"
-        "- Để trống để đặt lại về mặc định trong rules.toml (4.0).\n"
-        "- Cấu hình dùng chung giữa các lớp trong config/courses.toml."
+        "Cài đặt ngưỡng điểm coi là Đạt\n\n"
+        "Mục đích:\n"
+        "  Đặt mức điểm tối thiểu được coi là 'Đ' (0..10, trống = mặc định 4.0).\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi một môn yêu cầu điểm Đạt khác mức mặc định (vd: >= 5.0).\n\n"
+        "Ví dụ:\n"
+        "  Đặt ngưỡng 5.0 cho mônA (MONA): sinh_viên_A (MSV_A) được 4.8 -> KĐ."
     ),
     "back": "Quay lại danh sách môn học (tương đương nhấn phím Esc).",
 }

@@ -119,18 +119,19 @@ def fzf_select_one(
         Selected line string. Raises UserCancelledError on Esc/Ctrl-C.
     """
     fzf_bin = resolve_binary_path("fzf", root_dir=root_dir)
+    height = "~18" if preview_cmd else "~14"
     cmd = [
         str(fzf_bin),
         "--prompt",
         prompt,
         "--layout=reverse",
         "--border=rounded",
-        "--height=~14",
+        f"--height={height}",
     ]
     if header:
         cmd.extend(["--header", header])
     if preview_cmd:
-        cmd.extend(["--preview", preview_cmd, "--preview-window=right:45%:wrap"])
+        cmd.extend(["--preview", preview_cmd, "--preview-window=right:52%:wrap"])
 
     result = subprocess.run(
         cmd,
