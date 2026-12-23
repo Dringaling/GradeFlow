@@ -1,6 +1,6 @@
 [project]
 name = "gradeflow"
-version = "0.1.1"
+version = "0.1.2"
 description = "Interactive Linux CLI tool for merging per-course Excel score sheets using SQLite."
 requires-python = ">=3.12"
 dependencies = [
