@@ -95,7 +95,7 @@ function Invoke-Native {
     $ErrorActionPreference = "Continue"
     try {
         & $exe @allArgs
-        return $LASTEXITCODE
+        $script:LastNativeExitCode = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $prevPref
     }
@@ -124,22 +124,22 @@ try {
     Write-Host "[2/6] Kiem tra cap nhat phien ban moi (A-B)..."
     $updateScript = Join-Path $GradeFlowRoot "scripts\self_update.py"
     if ((Test-Path $updateScript) -and ($env:GRADEFLOW_NO_UPDATE -ne "1")) {
-        [void](Invoke-Native -Command $pyRunner -Arguments @($updateScript, "--root", $GradeFlowRoot, "--os", "windows"))
+        Invoke-Native -Command $pyRunner -Arguments @($updateScript, "--root", $GradeFlowRoot, "--os", "windows")
     }
 
     Write-Host "[3/6] Dong bo moi truong Python bang uv..."
     $syncFlag = if (Test-Path (Join-Path $GradeFlowRoot ".gradeflow-release")) { "--no-dev" } else { "--dev" }
-    $rc = Invoke-Native -Command $uvRunner -Arguments @("sync", $syncFlag)
-    if ($rc -ne 0) {
-        throw "Loi khi chay uv sync $syncFlag (ma loi: $rc)."
+    Invoke-Native -Command $uvRunner -Arguments @("sync", $syncFlag)
+    if ($script:LastNativeExitCode -ne 0) {
+        throw "Loi khi chay uv sync $syncFlag (ma loi: $script:LastNativeExitCode)."
     }
 
     Write-Host "[4/6] Kiem tra binary vendor Windows (fzf, gum)..."
     $fetchScript = Join-Path $GradeFlowRoot "scripts\fetch_vendor.py"
     if (Test-Path $fetchScript) {
-        $rc = Invoke-Native -Command $pyRunner -Arguments @($fetchScript, "--os", "windows", "--root", $GradeFlowRoot)
-        if ($rc -ne 0) {
-            throw "Loi khi kiem tra/tai binary vendor Windows (ma loi: $rc)."
+        Invoke-Native -Command $pyRunner -Arguments @($fetchScript, "--os", "windows", "--root", $GradeFlowRoot)
+        if ($script:LastNativeExitCode -ne 0) {
+            throw "Loi khi kiem tra/tai binary vendor Windows (ma loi: $script:LastNativeExitCode)."
         }
     }
 
@@ -163,9 +163,9 @@ try {
 
     Write-Host "[6/6] Khoi chay GradeFlow..."
     $runArgs = @("run", "gradeflow") + $args
-    $rc = Invoke-Native -Command $uvRunner -Arguments $runArgs
-    if ($rc -ne 0) {
-        Write-Host "[Canh bao] GradeFlow ket thuc voi ma loi: $rc" -ForegroundColor Yellow
+    Invoke-Native -Command $uvRunner -Arguments $runArgs
+    if ($script:LastNativeExitCode -ne 0) {
+        Write-Host "[Canh bao] GradeFlow ket thuc voi ma loi: $script:LastNativeExitCode" -ForegroundColor Yellow
     }
 }
 catch {

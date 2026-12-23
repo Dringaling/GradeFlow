@@ -47,6 +47,8 @@ def test_gradeflow_ps1_has_transcript_logging_steps_uv_fallback_and_safe_stderr(
     assert "-m" in ps1_text and "uv" in ps1_text
     assert 'ErrorActionPreference = "Continue"' in ps1_text or "ErrorActionPreference = 'Continue'" in ps1_text
     assert "[string[]]$allArgs = @()" in ps1_text, "Invoke-Native must avoid scalar string + array concatenation bug"
+    assert "$script:LastNativeExitCode = $LASTEXITCODE" in ps1_text, "Invoke-Native must not mix stdout with return code"
+    assert "= Invoke-Native" not in ps1_text, "Do not capture Invoke-Native output into a variable (breaks TTY & exit code)"
     assert "Read-Host" in ps1_text
     assert "finally" in ps1_text
 
