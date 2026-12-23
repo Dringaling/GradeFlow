@@ -16,10 +16,28 @@ __pycache__/
 # Biến môi trường (tránh lộ API key/mật khẩu)
 *.env
 
+# Cấu hình local của người dùng (file mẫu commit là *.example.toml và classes/example.toml)
+config/rules.toml
+config/courses.toml
+config/classes/*.toml
+!config/classes/example.toml
+
+# Dữ liệu runtime (giữ lại .gitkeep để bảo toàn phân cấp thư mục)
 input/*
+!input/.gitkeep
 output/*
-data/*/*.db
-data/*.db
+!output/.gitkeep
+data/*
+!data/.gitkeep
 *.db
+
+# Binary vendor tải theo máy (layout mới vendor/{os}/{tool}/{arch} & legacy)
+vendor/linux/
+vendor/windows/
 vendor/fzf/x86_64
 vendor/gum/x86_64
+
+# Artifact đóng gói & auto-update
+dist/
+.update_tmp/
+.gradeflow-release

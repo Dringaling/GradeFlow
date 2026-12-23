@@ -1,0 +1,18 @@
+[meta]
+class_key = "EXAMPLE"                 # Khớp tên thư mục GradeFlow/input/EXAMPLE/
+display_title = "Bảng điểm năm học 2026 - 2027"
+cohort_label = "Khóa 2026 - 2030"
+filter_by_roster = false              # Đổi true nếu thả file điểm ghép nhiều lớp/khóa
+output_filename = ""                  # Trống = dùng filename_pattern trong rules.toml
+hk1_header = "TBC Kỳ 1"
+hk2_header = "TBC Kỳ 2"
+year_header = "Cả năm"
+
+[curriculum]
+hk1 = ["MON01", "MON02"]
+hk2 = ["MON03"]
+no_gpa = ["GDTC01"]
+
+[credit_overrides]
+# Khai báo khi Số ĐVHT của riêng lớp này khác với config/courses.toml
+# Ví dụ: MON01 = 3

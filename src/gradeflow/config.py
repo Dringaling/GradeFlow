@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
+import shutil
 import tomllib
 from typing import Any
 
@@ -13,7 +15,7 @@ from gradeflow.errors import ConfigError
 from gradeflow.messages import config as config_messages
 
 VALID_SCORE_TYPES = frozenset({"numeric", "pass_fail"})
-VALID_UNGRADED_POLICIES = frozenset({"treat_as_zero", "exclude_from_denom"})
+VALID_UNGRADED_POLICIES = frozenset({"treat_as_zero", "exclude_from_denom", "exclude_class_ungraded"})
 VALID_VALUE_MODES = frozenset({"values", "formula"})
 
 
@@ -389,6 +391,73 @@ def save_class_config(class_config_path: Path, class_config: ClassConfig) -> Non
     }
     class_config_path.parent.mkdir(parents=True, exist_ok=True)
     class_config_path.write_bytes(tomli_w.dumps(payload).encode("utf-8"))
+
+
+def ensure_local_configs(root_dir: Path) -> list[Path]:
+    """Bootstrap local config/*.toml files from *.example.toml if absent (never overwrites).
+
+    Input:
+        root_dir: GradeFlow project root directory.
+    Output:
+        List of newly created local config Paths.
+    """
+    created: list[Path] = []
+    config_dir = root_dir / "config"
+    pairs = (
+        (config_dir / "rules.example.toml", config_dir / "rules.toml"),
+        (config_dir / "courses.example.toml", config_dir / "courses.toml"),
+    )
+    for example_path, local_path in pairs:
+        if example_path.is_file() and not local_path.exists():
+            local_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(example_path, local_path)
+            created.append(local_path)
+    return created
+
+
+def update_ungraded_policy(rules_path: Path, new_policy: str) -> None:
+    """Update gpa.ungraded_policy inside config/rules.toml in-place while preserving comments.
+
+    Input:
+        rules_path: Path to config/rules.toml.
+        new_policy: One of VALID_UNGRADED_POLICIES.
+    Output:
+        None. Writes updated UTF-8 file or raises ConfigError.
+    """
+    if new_policy not in VALID_UNGRADED_POLICIES:
+        raise ConfigError(
+            config_messages.INVALID_UNGRADED_POLICY.format(value=new_policy, path=rules_path)
+        )
+    if not rules_path.exists():
+        raise ConfigError(config_messages.CONFIG_FILE_NOT_FOUND.format(path=rules_path))
+
+    raw_text = rules_path.read_text(encoding="utf-8")
+    lines = raw_text.splitlines(keepends=True)
+    in_gpa_section = False
+    replaced = False
+    pattern = re.compile(r'^(\s*ungraded_policy\s*=\s*)(["\'])([^"\']*)(\2)(.*)$')
+
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_gpa_section = stripped == "[gpa]"
+            continue
+        if in_gpa_section:
+            match = pattern.match(line.rstrip("\r\n"))
+            if match:
+                newline = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
+                lines[idx] = f'{match.group(1)}"{new_policy}"{match.group(5)}{newline}'
+                replaced = True
+                break
+
+    if not replaced:
+        suffix = "\n" if raw_text and not raw_text.endswith("\n") else ""
+        if "[gpa]" in raw_text:
+            lines.append(f'{suffix}ungraded_policy = "{new_policy}"\n')
+        else:
+            lines.append(f'{suffix}\n[gpa]\nungraded_policy = "{new_policy}"\n')
+
+    rules_path.write_text("".join(lines), encoding="utf-8")
 
 
 def resolve_db_path(rules: RulesConfig, class_key: str, root_dir: Path | None = None) -> Path:

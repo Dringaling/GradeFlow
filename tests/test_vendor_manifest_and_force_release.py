@@ -31,7 +31,11 @@ def test_load_vendor_specs_reads_versions_txt_with_real_hashes() -> None:
 
 def test_release_sh_force_deletes_local_and_remote_tag_then_recreates(tmp_path: Path) -> None:
     """--force deletes existing local/remote tag, recreates it on HEAD, pushes HEAD then tag."""
+    import tomllib
+
     release_script = REPO_ROOT / "scripts" / "release.sh"
+    current_ver = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    tag = f"v{current_ver}"
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir(parents=True)
     log_file = tmp_path / "release.log"
@@ -54,7 +58,7 @@ printf "git %s\\n" "$*" >> "{log_file}"
 
     env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
     res = subprocess.run(
-        ["bash", str(release_script), "v1.2.3", "--force"],
+        ["bash", str(release_script), tag, "--force"],
         env=env,
         capture_output=True,
         text=True,
@@ -62,7 +66,7 @@ printf "git %s\\n" "$*" >> "{log_file}"
     assert res.returncode == 0, res.stderr
 
     lines = log_file.read_text(encoding="utf-8").splitlines()
-    assert "git tag -d v1.2.3" in lines
-    assert "git push origin :refs/tags/v1.2.3" in lines
-    assert "git tag -a v1.2.3 -m Release v1.2.3" in lines
-    assert lines.index("git push origin HEAD") < lines.index("git push origin v1.2.3")
+    assert f"git tag -d {tag}" in lines
+    assert f"git push origin :refs/tags/{tag}" in lines
+    assert f"git tag -a {tag} -m Release {tag}" in lines
+    assert lines.index("git push origin HEAD") < lines.index(f"git push origin {tag}")

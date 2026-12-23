@@ -1,5 +1,7 @@
 # Pinned vendor CLI binaries for GradeFlow.
-# Format: name|version|arch|sha256|url|archive_member
+# Format: os|name|version|arch|sha256|url|archive_member
 # Always update version, sha256, and url together from official upstream release checksums.
-fzf|0.75.0|x86_64|0d6640f83582d991cf429754baad64b07e3a4e439a6019670f4b91da1314141c|https://github.com/junegunn/fzf/releases/download/v0.75.0/fzf-0.75.0-linux_amd64.tar.gz|fzf
-gum|2.0.2|x86_64|d842e06d93dbed90af48cb8dd10698db6f22e331fc40346bb37bbc753109edc2|https://github.com/charmbracelet/gum/releases/download/v2.0.2/gum_2.0.2_Linux_x86_64.tar.gz|gum_2.0.2_Linux_x86_64/gum
+windows|fzf|0.75.0|x86_64|e3fb809d48094bea7f9f4df03b2fea33ae6e28a6cd32fdad9970cd79e1103901|https://github.com/junegunn/fzf/releases/download/v0.75.0/fzf-0.75.0-windows_amd64.zip|fzf.exe
+windows|gum|2.0.2|x86_64|0397091dec9b4e8f00e02b90fd3eb07bf45acabbdb61d67437950f18e03a8b79|https://github.com/charmbracelet/gum/releases/download/v2.0.2/gum_2.0.2_Windows_x86_64.zip|gum_2.0.2_Windows_x86_64/gum.exe
+linux|fzf|0.75.0|x86_64|0d6640f83582d991cf429754baad64b07e3a4e439a6019670f4b91da1314141c|https://github.com/junegunn/fzf/releases/download/v0.75.0/fzf-0.75.0-linux_amd64.tar.gz|fzf
+linux|gum|2.0.2|x86_64|d842e06d93dbed90af48cb8dd10698db6f22e331fc40346bb37bbc753109edc2|https://github.com/charmbracelet/gum/releases/download/v2.0.2/gum_2.0.2_Linux_x86_64.tar.gz|gum_2.0.2_Linux_x86_64/gum

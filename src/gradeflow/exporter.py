@@ -355,23 +355,42 @@ def export_class_report(
                 _apply_style(style_r6_r, right_c)
 
         if value_mode == "formula":
-            if hk1_start_col is not None and hk1_end_col is not None:
-                l_let, r_let = get_column_letter(hk1_start_col), get_column_letter(hk1_end_col)
-                hk1_val: object = f'=IFERROR(SUMPRODUCT({l_let}{row_num}:{r_let}{row_num},{l_let}5:{r_let}5)/{hk1_sum_letter}5,"")'
-            else:
-                hk1_val = ""
-            if hk2_start_col is not None and hk2_end_col is not None:
-                l_let, r_let = get_column_letter(hk2_start_col), get_column_letter(hk2_end_col)
-                hk2_val: object = f'=IFERROR(SUMPRODUCT({l_let}{row_num}:{r_let}{row_num},{l_let}5:{r_let}5)/{hk2_sum_letter}5,"")'
-            else:
-                hk2_val = ""
+            def _build_gpa_formula(
+                start_col: int | None,
+                end_col: int | None,
+                sum_letter: str,
+                term_codes: list[str],
+            ) -> object:
+                if start_col is None or end_col is None:
+                    return ""
+                l_let, r_let = get_column_letter(start_col), get_column_letter(end_col)
+                score_rng = f"{l_let}{row_num}:{r_let}{row_num}"
+                credit_rng = f"{l_let}5:{r_let}5"
+                if report.ungraded_policy == "exclude_from_denom":
+                    return f'=IFERROR(SUMPRODUCT({score_rng},{credit_rng})/SUMIF({score_rng},">=0",{credit_rng}),"")'
+                if report.ungraded_policy == "exclude_class_ungraded":
+                    graded_credit_refs = [
+                        f"{get_column_letter(course_columns[c][1])}5"
+                        for c in term_codes
+                        if c in report.graded_courses and c in course_columns
+                    ]
+                    if not graded_credit_refs:
+                        return ""
+                    denom_expr = (
+                        graded_credit_refs[0]
+                        if len(graded_credit_refs) == 1
+                        else f"SUM({','.join(graded_credit_refs)})"
+                    )
+                    return f'=IFERROR(SUMPRODUCT({score_rng},{credit_rng})/{denom_expr},"")'
+                return f'=IFERROR(SUMPRODUCT({score_rng},{credit_rng})/{sum_letter}5,"")'
+
+            hk1_val = _build_gpa_formula(hk1_start_col, hk1_end_col, hk1_sum_letter, class_cfg.hk1)
+            hk2_val = _build_gpa_formula(hk2_start_col, hk2_end_col, hk2_sum_letter, class_cfg.hk2)
             year_start = hk1_start_col if hk1_start_col is not None else hk2_start_col
             year_end = hk2_end_col if hk2_end_col is not None else hk1_end_col
-            if year_start is not None and year_end is not None:
-                l_let, r_let = get_column_letter(year_start), get_column_letter(year_end)
-                year_val: object = f'=IFERROR(SUMPRODUCT({l_let}{row_num}:{r_let}{row_num},{l_let}5:{r_let}5)/{year_sum_letter}5,"")'
-            else:
-                year_val = ""
+            year_val = _build_gpa_formula(
+                year_start, year_end, year_sum_letter, [*class_cfg.hk1, *class_cfg.hk2]
+            )
         else:
             hk1_val = float(stu.hk1_gpa) if stu.hk1_gpa is not None else None
             hk2_val = float(stu.hk2_gpa) if stu.hk2_gpa is not None else None

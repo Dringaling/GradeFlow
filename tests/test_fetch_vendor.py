@@ -32,7 +32,7 @@ def _make_tar_gz_bytes(member_name: str, payload: bytes) -> tuple[bytes, str]:
 def test_sha256_mismatch_aborts_and_does_not_overwrite_binary(tmp_path: Path) -> None:
     """Wrong SHA-256 deletes temp file, raises ValueError in Vietnamese, keeps old binary."""
     raw, _good_hash = _make_tar_gz_bytes("fzf", b"new-binary")
-    dest_dir = tmp_path / "vendor" / "fzf" / "x86_64"
+    dest_dir = tmp_path / "vendor" / "linux" / "fzf" / "x86_64"
     dest_dir.mkdir(parents=True)
     old_bin = dest_dir / "fzf"
     old_bin.write_bytes(b"old-binary")
@@ -67,14 +67,14 @@ def test_valid_sha256_extracts_executable_binary(tmp_path: Path) -> None:
     with patch("fetch_vendor._download_bytes", return_value=raw):
         target = fetch_vendor.install_vendor_binary(spec, tmp_path, force=True)
 
-    assert target == tmp_path / "vendor" / "fzf" / "x86_64" / "fzf"
+    assert target == tmp_path / "vendor" / "linux" / "fzf" / "x86_64" / "fzf"
     assert target.read_bytes() == b"fake-fzf-bin"
     assert target.stat().st_mode & 0o111
 
 
 def test_skips_download_when_matching_version_installed(tmp_path: Path) -> None:
     """Existing binary reporting the pinned version skips download unless --force is passed."""
-    dest_dir = tmp_path / "vendor" / "fzf" / "x86_64"
+    dest_dir = tmp_path / "vendor" / "linux" / "fzf" / "x86_64"
     dest_dir.mkdir(parents=True)
     bin_path = dest_dir / "fzf"
     bin_path.write_bytes(b"bin")

@@ -18,14 +18,14 @@ def _write_fake_bin(bin_dir: Path, name: str, script_body: str) -> Path:
     return path
 
 
-def test_gradeflow_launcher_runs_make_run_in_repo_root(tmp_path: Path) -> None:
-    """Symlinked gradeflow.sh resolves its real target and calls 'make run' from GradeFlow/."""
+def test_gradeflow_launcher_runs_uv_in_repo_root(tmp_path: Path) -> None:
+    """Symlinked gradeflow.sh resolves its real target and calls 'uv run gradeflow' from GradeFlow/."""
     launcher = REPO_ROOT / "gradeflow.sh"
     assert launcher.is_file(), "gradeflow.sh must exist at GradeFlow root"
 
     fake_bin = tmp_path / "bin"
-    log_file = tmp_path / "make.log"
-    _write_fake_bin(fake_bin, "make", f'printf "%s|%s\\n" "$PWD" "$*" >> "{log_file}"')
+    log_file = tmp_path / "uv.log"
+    _write_fake_bin(fake_bin, "uv", f'printf "%s|%s\\n" "$PWD" "$*" >> "{log_file}"')
 
     symlink_path = fake_bin / "gradeflow"
     symlink_path.symlink_to(launcher)
@@ -36,7 +36,7 @@ def test_gradeflow_launcher_runs_make_run_in_repo_root(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     logged = log_file.read_text(encoding="utf-8").strip()
-    assert logged == f"{REPO_ROOT}|run"
+    assert logged == f"{REPO_ROOT}|run gradeflow"
 
 
 def test_install_sh_syncs_fetches_and_symlinks_then_uninstalls(tmp_path: Path) -> None:
@@ -121,7 +121,11 @@ def test_release_sh_rejects_dirty_tree_and_existing_tag_and_test_failure(tmp_pat
 
 def test_release_sh_happy_path_tags_and_pushes(tmp_path: Path) -> None:
     """When clean, new tag, and tests pass, release.sh creates annotated tag and pushes it."""
+    import tomllib
+
     release_script = REPO_ROOT / "scripts" / "release.sh"
+    current_ver = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    tag = f"v{current_ver}"
     fake_bin = tmp_path / "bin"
     log_file = tmp_path / "release.log"
 
@@ -135,10 +139,10 @@ printf "git %s\\n" "$*" >> "{log_file}"''',
     _write_fake_bin(fake_bin, "make", f'printf "make %s\\n" "$*" >> "{log_file}"')
 
     env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
-    res = subprocess.run(["bash", str(release_script), "v1.2.3"], env=env, capture_output=True, text=True)
+    res = subprocess.run(["bash", str(release_script), tag], env=env, capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
 
     logged = log_file.read_text(encoding="utf-8")
     assert "make test" in logged
-    assert "git tag -a v1.2.3 -m Release v1.2.3" in logged
-    assert "git push origin v1.2.3" in logged
+    assert f"git tag -a {tag} -m Release {tag}" in logged
+    assert f"git push origin {tag}" in logged

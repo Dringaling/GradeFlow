@@ -28,17 +28,113 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Fetch and verify pinned vendor binaries
-        run: python3 scripts/fetch_vendor.py --force
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
 
-      - name: Package release archive
+      - name: Fetch and verify pinned Linux vendor binaries
+        run: python3 scripts/fetch_vendor.py --os linux --force
+
+      - name: Package Linux release archive
         run: |
-          mkdir -p dist
-          tar -czf dist/gradeflow-linux-x86_64.tar.gz \
-            pyproject.toml uv.lock Makefile install.sh \
-            src config templates scripts vendor
+          python3 scripts/package_release.py \
+            --tag "${GITHUB_REF_NAME}" \
+            --os linux \
+            --arch x86_64 \
+            --output dist/gradeflow-linux-x86_64.tar.gz
 
-      - name: Upload release asset
+      - name: Smoke test Linux release archive (extract -> install -> run)
+        run: |
+          SMOKE_DIR="/tmp/smoke-release"
+          SMOKE_HOME="/tmp/smoke-home"
+          rm -rf "$SMOKE_DIR" "$SMOKE_HOME"
+          mkdir -p "$SMOKE_DIR" "$SMOKE_HOME"
+          tar -xzf dist/gradeflow-linux-x86_64.tar.gz -C "$SMOKE_DIR"
+
+          APP_DIR="$SMOKE_DIR/GradeFlow-${GITHUB_REF_NAME}"
+          test -d "$APP_DIR"
+          test -d "$APP_DIR/.git"
+          test -f "$APP_DIR/.gradeflow-release"
+          test -f "$APP_DIR/input/.gitkeep"
+          test -f "$APP_DIR/output/.gitkeep"
+          test -f "$APP_DIR/data/.gitkeep"
+          test -f "$APP_DIR/assets/icons/gradeflow.svg"
+          test -x "$APP_DIR/gradeflow.sh"
+          test -x "$APP_DIR/install.sh"
+
+          # Verify bundled Linux vendor binaries execute without re-downloading.
+          FZF_BIN="$APP_DIR/vendor/linux/fzf/x86_64/fzf"
+          GUM_BIN="$APP_DIR/vendor/linux/gum/x86_64/gum"
+          test -x "$FZF_BIN"
+          test -x "$GUM_BIN"
+          "$FZF_BIN" --version
+          "$GUM_BIN" --version
+
+          # Run installer and verify symlink + desktop entry + CLI help.
+          HOME="$SMOKE_HOME" "$APP_DIR/install.sh"
+          test -f "$SMOKE_HOME/.local/share/applications/gradeflow.desktop"
+          (cd /tmp && GRADEFLOW_NO_UPDATE=1 HOME="$SMOKE_HOME" "$SMOKE_HOME/.local/bin/gradeflow" --help)
+
+      - name: Upload Linux release asset
         uses: softprops/action-gh-release@v2
         with:
           files: dist/gradeflow-linux-x86_64.tar.gz
+
+  package-windows-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (SHA-256)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            fetch --depth=1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch and verify pinned Windows vendor binaries
+        run: python3 scripts/fetch_vendor.py --os windows --force
+
+      - name: Package Windows release archive
+        run: |
+          python3 scripts/package_release.py \
+            --tag "${GITHUB_REF_NAME}" \
+            --os windows \
+            --arch x86_64 \
+            --output dist/gradeflow-windows-x86_64.zip
+
+      - name: Smoke test Windows release archive structure
+        run: |
+          python3 -c '
+          import zipfile, os
+          tag = os.environ["GITHUB_REF_NAME"]
+          prefix = f"GradeFlow-{tag}/"
+          with zipfile.ZipFile("dist/gradeflow-windows-x86_64.zip") as zf:
+              names = set(zf.namelist())
+              assert all(n.startswith(prefix) for n in names), "Archive must not be flat"
+              for req in (
+                  "gradeflow.bat",
+                  "scripts/gradeflow.ps1",
+                  "scripts/self_update.py",
+                  ".gradeflow-release",
+                  "assets/icons/gradeflow.ico",
+                  "vendor/windows/fzf/x86_64/fzf.exe",
+                  "vendor/windows/gum/x86_64/gum.exe",
+                  "input/.gitkeep",
+                  "output/.gitkeep",
+                  "data/.gitkeep",
+              ):
+                  assert (prefix + req) in names, f"Missing {req} in Windows zip"
+          print("Windows release zip structure verified!")
+          '
+
+      - name: Upload Windows release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/gradeflow-windows-x86_64.zip

@@ -11,11 +11,13 @@ from gradeflow.calculator import calculate_class_report
 from gradeflow.config import (
     ClassConfig,
     CourseEntry,
+    ensure_local_configs,
     load_class_config,
     load_courses_catalog,
     load_rules_config,
     resolve_db_path,
     save_courses_catalog,
+    update_ungraded_policy,
 )
 from gradeflow.db import (
     connect_database,
@@ -356,6 +358,9 @@ def handle_all(
     """Run the full end-to-end workflow from a clean SQLite DB rebuilt from input/."""
     base_dir = root_dir if root_dir is not None else Path.cwd()
     rules = load_rules_config(base_dir / "config" / "rules.toml")
+    policy_label = cli_messages.POLICY_LABELS.get(rules.gpa.ungraded_policy, rules.gpa.ungraded_policy)
+    print(cli_messages.ALL_POLICY_NOTICE.format(label=policy_label))
+
     db_path = resolve_db_path(rules, class_key, root_dir=base_dir)
     for target in (db_path, Path(f"{db_path}-wal"), Path(f"{db_path}-shm")):
         if target.exists():
@@ -373,56 +378,101 @@ def handle_all(
     return 0
 
 
+def _build_policy_preview_cmd() -> str:
+    """Build a cross-platform fzf --preview command using the active Python interpreter."""
+    py = sys.executable.replace("\\", "/")
+    return (
+        f'"{py}" -c "import sys; from gradeflow.messages import cli; '
+        f'k=sys.argv[1].split(chr(9))[0].strip(); '
+        f'print(cli.POLICY_PREVIEWS.get(k, k))" {{}}'
+    )
+
+
+def _run_policy_submenu(root_dir: Path, current_policy: str) -> None:
+    """Open the fzf submenu to switch gpa.ungraded_policy in config/rules.toml."""
+    current_label = cli_messages.POLICY_LABELS.get(current_policy, current_policy)
+    items: list[str] = []
+    for key in ("treat_as_zero", "exclude_from_denom", "exclude_class_ungraded"):
+        label = cli_messages.POLICY_LABELS[key]
+        marker = " [Đang dùng]" if key == current_policy else ""
+        items.append(f"{key}\t{label}{marker}")
+
+    try:
+        chosen_line = fzf_select_one(
+            items,
+            prompt="Cách tính điểm > ",
+            header=cli_messages.POLICY_SUBMENU_HEADER.format(label=current_label),
+            preview_cmd=_build_policy_preview_cmd(),
+            root_dir=root_dir,
+        )
+    except UserCancelledError:
+        return
+
+    new_policy = chosen_line.split("\t", 1)[0].strip()
+    if new_policy in cli_messages.POLICY_LABELS:
+        update_ungraded_policy(root_dir / "config" / "rules.toml", new_policy)
+        print(cli_messages.POLICY_UPDATED.format(label=cli_messages.POLICY_LABELS[new_policy]))
+
+
 def _run_interactive_menu(root_dir: Path) -> int:
     """Launch the interactive fzf/gum main menu."""
-    rules = load_rules_config(root_dir / "config" / "rules.toml")
-    classes = _list_available_classes(root_dir, rules.paths.input_dir)
-    if not classes:
-        print(cli_messages.NO_CLASSES_FOUND.format(path=root_dir / rules.paths.input_dir))
-        return 1
+    rules_path = root_dir / "config" / "rules.toml"
+    while True:
+        rules = load_rules_config(rules_path)
+        current_policy = rules.gpa.ungraded_policy
+        policy_label = cli_messages.POLICY_LABELS.get(current_policy, current_policy)
 
-    action_line = fzf_select_one(
-        [
-            cli_messages.MENU_ALL,
-            cli_messages.MENU_IMPORT,
-            cli_messages.MENU_EXTRACT,
-            cli_messages.MENU_CHECK,
-            cli_messages.MENU_EXPORT,
-            cli_messages.MENU_EXIT,
-        ],
-        prompt="GradeFlow > ",
-        header=cli_messages.MENU_TITLE,
-        root_dir=root_dir,
-    )
-    action = action_line.split("\t", 1)[0].strip()
-    if action == "exit":
-        return 0
-
-    class_key = fzf_select_one(classes, prompt="Chọn lớp > ", root_dir=root_dir)
-    if action == "all":
-        mode_line = fzf_select_one(
-            [cli_messages.EXPORT_MODE_VALUES, cli_messages.EXPORT_MODE_FORMULA],
-            prompt="Chế độ xuất > ",
+        action_line = fzf_select_one(
+            [
+                cli_messages.MENU_ALL,
+                cli_messages.MENU_IMPORT,
+                cli_messages.MENU_EXTRACT,
+                cli_messages.MENU_CHECK,
+                cli_messages.MENU_EXPORT,
+                cli_messages.MENU_POLICY_FMT.format(label=policy_label),
+                cli_messages.MENU_EXIT,
+            ],
+            prompt="GradeFlow > ",
+            header=cli_messages.MENU_TITLE,
             root_dir=root_dir,
         )
-        mode = mode_line.split("\t", 1)[0].strip()
-        return handle_all(class_key=class_key, mode_override=mode, root_dir=root_dir)
-    if action == "import":
-        return handle_import(class_key=class_key, root_dir=root_dir)
-    if action == "extract-example":
-        return handle_extract_example(class_key=class_key, root_dir=root_dir)
-    if action == "check":
-        return handle_check(class_key=class_key, root_dir=root_dir)
-    if action == "export":
-        mode_line = fzf_select_one(
-            [cli_messages.EXPORT_MODE_VALUES, cli_messages.EXPORT_MODE_FORMULA],
-            prompt="Chế độ xuất > ",
-            root_dir=root_dir,
-        )
-        mode = mode_line.split("\t", 1)[0].strip()
-        handle_export(class_key=class_key, mode_override=mode, root_dir=root_dir)
+        action = action_line.split("\t", 1)[0].strip()
+        if action == "exit":
+            return 0
+        if action == "policy":
+            _run_policy_submenu(root_dir, current_policy)
+            continue
+
+        classes = _list_available_classes(root_dir, rules.paths.input_dir)
+        if not classes:
+            print(cli_messages.NO_CLASSES_FOUND.format(path=root_dir / rules.paths.input_dir))
+            return 1
+
+        class_key = fzf_select_one(classes, prompt="Chọn lớp > ", root_dir=root_dir)
+        if action == "all":
+            mode_line = fzf_select_one(
+                [cli_messages.EXPORT_MODE_VALUES, cli_messages.EXPORT_MODE_FORMULA],
+                prompt="Chế độ xuất > ",
+                root_dir=root_dir,
+            )
+            mode = mode_line.split("\t", 1)[0].strip()
+            return handle_all(class_key=class_key, mode_override=mode, root_dir=root_dir)
+        if action == "import":
+            return handle_import(class_key=class_key, root_dir=root_dir)
+        if action == "extract-example":
+            return handle_extract_example(class_key=class_key, root_dir=root_dir)
+        if action == "check":
+            return handle_check(class_key=class_key, root_dir=root_dir)
+        if action == "export":
+            mode_line = fzf_select_one(
+                [cli_messages.EXPORT_MODE_VALUES, cli_messages.EXPORT_MODE_FORMULA],
+                prompt="Chế độ xuất > ",
+                root_dir=root_dir,
+            )
+            mode = mode_line.split("\t", 1)[0].strip()
+            handle_export(class_key=class_key, mode_override=mode, root_dir=root_dir)
+            return 0
         return 0
-    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -435,6 +485,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     parser = build_parser()
     args = parser.parse_args(argv)
+    ensure_local_configs(Path.cwd())
     try:
         if args.command is None:
             return _run_interactive_menu(Path.cwd())

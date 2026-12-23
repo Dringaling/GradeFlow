@@ -586,3 +586,15 @@ def resolve_anomaly(conn: sqlite3.Connection, anomaly_id: int) -> None:
         None.
     """
     conn.execute("UPDATE anomalies SET resolved = 1 WHERE anomaly_id = ?", (anomaly_id,))
+
+
+def list_imported_score_sheet_courses(conn: sqlite3.Connection, class_key: str) -> set[str]:
+    """Return all course_codes that have at least one imported score_sheet batch for this class."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT course_code FROM import_batches
+        WHERE class_key = ? AND file_role = 'score_sheet' AND course_code IS NOT NULL
+        """,
+        (class_key,),
+    ).fetchall()
+    return {str(row["course_code"]) for row in rows if row["course_code"]}

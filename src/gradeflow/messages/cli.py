@@ -19,7 +19,39 @@ MENU_IMPORT = "import\tNạp bảng điểm học phần vào SQLite"
 MENU_EXTRACT = "extract-example\tTrích Số ĐVHT từ output_example/"
 MENU_CHECK = "check\tRà soát cảnh báo & ghi đè thủ công"
 MENU_EXPORT = "export\tXuất bảng điểm tổng hợp (.xlsx)"
+MENU_POLICY_FMT = "policy\tChuyển đổi cách tính điểm (Hiện tại: {label})"
 MENU_EXIT = "exit\tThoát"
+POLICY_SUBMENU_HEADER = "Chuyển đổi cách tính điểm môn chưa có điểm (Hiện tại: {label}):"
+POLICY_LABELS = {
+    "treat_as_zero": "treat_as_zero — Tính 0đ cho môn chưa có điểm",
+    "exclude_from_denom": "exclude_from_denom — Bỏ qua môn chưa có điểm (theo từng SV)",
+    "exclude_class_ungraded": "exclude_class_ungraded — Chỉ bỏ qua môn khi cả lớp chưa có file điểm",
+}
+POLICY_PREVIEWS = {
+    "treat_as_zero": (
+        "Chế độ: treat_as_zero\n\n"
+        "Coi các môn chưa thi, bỏ thi, hoặc lỗi thành 0đ và vẫn giữ ĐVHT\n"
+        "trong mẫu số khi tính điểm tổng kết (TBC Kỳ 1, Kỳ 2, Cả năm)."
+    ),
+    "exclude_from_denom": (
+        "Chế độ: exclude_from_denom\n\n"
+        "Bỏ qua các môn chưa có điểm của từng sinh viên (loại ĐVHT môn đó\n"
+        "khỏi mẫu số của riêng sinh viên chưa có điểm)."
+    ),
+    "exclude_class_ungraded": (
+        "Chế độ: exclude_class_ungraded\n\n"
+        "Bỏ qua các môn chưa có điểm NHƯNG CHỈ KHI cả lớp đều chưa có\n"
+        "file bảng điểm thi của môn đó.\n"
+        "Nếu môn đã có file bảng điểm trong input/ -> sinh viên thiếu điểm\n"
+        "vẫn bị tính 0đ như treat_as_zero."
+    ),
+}
+POLICY_UPDATED = "[Cấu hình] Đã chuyển cách tính điểm sang: {label}."
+ALL_POLICY_NOTICE = (
+    "[Cách tính điểm] Đang áp dụng chế độ: {label}.\n"
+    "  (Ghi chú: muốn đổi cách tính điểm tổng, hãy chọn mục 'Chuyển đổi cách tính điểm' "
+    "ở menu chính hoặc sửa ungraded_policy trong config/rules.toml.)"
+)
 EXPORT_MODE_VALUES = "values\tDữ liệu thuần (khuyên dùng — mở xem số ngay)"
 EXPORT_MODE_FORMULA = "formula\tCông thức Excel động (=SUM, =SUMPRODUCT)"
 NO_ANOMALIES = "Không có cảnh báo nào chưa xử lý cho lớp {class_key}."

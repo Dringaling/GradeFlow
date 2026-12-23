@@ -11,6 +11,7 @@ from gradeflow.db import (
     get_active_exam_records,
     list_all_anomalies,
     list_courses,
+    list_imported_score_sheet_courses,
     list_manual_overrides,
     list_students,
 )
@@ -69,6 +70,8 @@ class ClassReport:
     year_credits: Decimal
     students: list[CalculatedStudentRow] = field(default_factory=list)
     anomalies: list[dict[str, object]] = field(default_factory=list)
+    ungraded_policy: str = "treat_as_zero"
+    graded_courses: set[str] = field(default_factory=set)
 
 
 def round_half_up(value: Decimal, decimals: int) -> Decimal:
@@ -119,6 +122,8 @@ def _compute_gpa(
     course_cells: dict[str, CalculatedCourseCell],
     course_credits: dict[str, Decimal | None],
     gpa_cfg: GpaConfig,
+    *,
+    graded_courses: set[str] | None = None,
 ) -> Decimal | None:
     """Compute weighted GPA across the given course list using Decimal and ROUND_HALF_UP."""
     numerator = Decimal("0")
@@ -133,6 +138,9 @@ def _compute_gpa(
             denominator += credits
         elif gpa_cfg.ungraded_policy == "treat_as_zero":
             denominator += credits
+        elif gpa_cfg.ungraded_policy == "exclude_class_ungraded":
+            if graded_courses is not None and code in graded_courses:
+                denominator += credits
     if denominator <= 0:
         return None
     return round_half_up(numerator / denominator, gpa_cfg.round_gpa_decimals)
@@ -246,6 +254,11 @@ def calculate_class_report(
                 )
             )
 
+    # Track which courses have an imported score sheet (source of truth for exclude_class_ungraded).
+    graded_courses = list_imported_score_sheet_courses(conn, class_config.class_key)
+    for _student_id, course_code in attempts_map:
+        graded_courses.add(course_code)
+
     anomalies_list = [dict(row) for row in list_all_anomalies(conn, class_config.class_key)]
     student_rows = list_students(conn)
     if class_config.filter_by_roster and roster_filter_ids is not None:
@@ -316,9 +329,15 @@ def calculate_class_report(
                 final_value=final_value,
             )
 
-        hk1_gpa = _compute_gpa(class_config.hk1, cells, course_credits, gpa_cfg)
-        hk2_gpa = _compute_gpa(class_config.hk2, cells, course_credits, gpa_cfg)
-        year_gpa = _compute_gpa([*class_config.hk1, *class_config.hk2], cells, course_credits, gpa_cfg)
+        hk1_gpa = _compute_gpa(
+            class_config.hk1, cells, course_credits, gpa_cfg, graded_courses=graded_courses
+        )
+        hk2_gpa = _compute_gpa(
+            class_config.hk2, cells, course_credits, gpa_cfg, graded_courses=graded_courses
+        )
+        year_gpa = _compute_gpa(
+            [*class_config.hk1, *class_config.hk2], cells, course_credits, gpa_cfg, graded_courses=graded_courses
+        )
 
         calculated_students.append(
             CalculatedStudentRow(
@@ -343,4 +362,6 @@ def calculate_class_report(
         year_credits=year_credits,
         students=calculated_students,
         anomalies=anomalies_list,
+        ungraded_policy=gpa_cfg.ungraded_policy,
+        graded_courses=graded_courses,
     )

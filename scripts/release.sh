@@ -33,6 +33,14 @@ fi
 
 cd "$GRADEFLOW_ROOT"
 
+EXPECTED_VERSION="${TAG#v}"
+PYPROJECT_VERSION="$(python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text("utf-8"))["project"]["version"])')"
+if [ "$PYPROJECT_VERSION" != "$EXPECTED_VERSION" ]; then
+    echo "[Lỗi] Phiên bản trong pyproject.toml ('$PYPROJECT_VERSION') không khớp với tag '$TAG' (cần '$EXPECTED_VERSION')." >&2
+    echo "Hãy cập nhật version trong pyproject.toml và commit trước khi chạy release." >&2
+    exit 1
+fi
+
 if [ -n "$(git status --porcelain)" ]; then
     echo "[Lỗi] Working tree chưa sạch. Hãy commit hoặc stash mọi thay đổi trước khi release '$TAG'." >&2
     exit 1

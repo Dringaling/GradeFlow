@@ -28,6 +28,11 @@ FZF_COLOR_SCHEME = (
 )
 
 
+def _vendor_os_dir() -> str:
+    """Normalize platform.system() to 'linux' or 'windows'."""
+    return "windows" if platform.system().lower().startswith("win") else "linux"
+
+
 def _vendor_arch_dir() -> str:
     """Normalize platform.machine() to the vendor directory name."""
     machine = platform.machine().lower()
@@ -41,6 +46,8 @@ def _vendor_arch_dir() -> str:
 def resolve_binary_path(binary_name: str, *, root_dir: Path | None = None) -> Path:
     """Locate a bundled vendor binary first, falling back to PATH.
 
+    Checks vendor/{os}/{name}/{arch}/{name}[.exe] first, then legacy vendor/{name}/{arch}/{name}.
+
     Input:
         binary_name: Either 'fzf' or 'gum'.
         root_dir: GradeFlow project root (defaults to cwd).
@@ -48,10 +55,17 @@ def resolve_binary_path(binary_name: str, *, root_dir: Path | None = None) -> Pa
         Path to executable binary. Raises CliDependencyError in Vietnamese if missing.
     """
     base_dir = root_dir if root_dir is not None else Path.cwd()
+    os_dir = _vendor_os_dir()
     arch_dir = _vendor_arch_dir()
-    candidate = base_dir / "vendor" / binary_name / arch_dir / binary_name
-    if candidate.is_file() and os.access(candidate, os.X_OK):
-        return candidate
+    exe_name = f"{binary_name}.exe" if os_dir == "windows" else binary_name
+
+    candidates = (
+        base_dir / "vendor" / os_dir / binary_name / arch_dir / exe_name,
+        base_dir / "vendor" / binary_name / arch_dir / exe_name,
+    )
+    for candidate in candidates:
+        if candidate.is_file() and (os_dir == "windows" or os.access(candidate, os.X_OK)):
+            return candidate
 
     found = shutil.which(binary_name)
     if found:

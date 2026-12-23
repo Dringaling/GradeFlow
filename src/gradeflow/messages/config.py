@@ -10,7 +10,7 @@ MISSING_CLASS_KEY = "Thiếu khóa bắt buộc [meta].class_key trong file cấ
 INVALID_SCORE_TYPE = "Giá trị score_type không hợp lệ ('{value}') cho môn '{course_code}' trong {path}."
 INVALID_UNGRADED_POLICY = (
     "Giá trị gpa.ungraded_policy không hợp lệ ('{value}') trong {path}. "
-    "Chỉ hỗ trợ 'treat_as_zero' hoặc 'exclude_from_denom'."
+    "Chỉ hỗ trợ 'treat_as_zero', 'exclude_from_denom' hoặc 'exclude_class_ungraded'."
 )
 INVALID_VALUE_MODE = (
     "Giá trị output.value_mode không hợp lệ ('{value}') trong {path}. "
