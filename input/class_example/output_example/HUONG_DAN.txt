@@ -1,0 +1,10 @@
+HƯỚNG DẪN SỬ DỤNG THƯ MỤC output_example
+========================================
+
+- Thư mục này là TÙY CHỌN. Nếu không có file mẫu, bạn có thể để trống.
+- Nếu có file bảng điểm tổng hợp mẫu (*.xlsx) từ năm trước hoặc mẫu chuẩn:
+  1. Bỏ file .xlsx mẫu vào đây (chỉ bỏ file mẫu, không bỏ bảng điểm từng môn).
+  2. Khi chạy bước '[A-Z] Chạy trọn bộ' hoặc '2. Trích Số ĐVHT', GradeFlow sẽ
+     tự đọc Số ĐVHT/ĐVHP/Tín chỉ của từng môn (ví dụ: mônA -> 3 ĐVHT) và gợi ý
+     cập nhật vào config/courses.toml nếu có khác biệt.
+- Không nên đặt file tạm của Excel (~$*.xlsx) trong thư mục này.

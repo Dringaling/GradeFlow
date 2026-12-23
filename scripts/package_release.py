@@ -83,8 +83,16 @@ def _should_skip_rel(rel_parts: tuple[str, ...], *, target_os: str) -> bool:
     if any(part in EXCLUDED_DIR_NAMES for part in rel_parts):
         return True
     if top in RUNTIME_KEEP_ONLY_DIRS:
-        # Keep directory structure via .gitkeep only; never leak student input/output/DB files.
-        return not (len(rel_parts) == 2 and rel_parts[1] == ".gitkeep")
+        # Keep directory structure via .gitkeep and starter class_example guides only;
+        # never leak real student input/output/DB files.
+        if len(rel_parts) == 2 and rel_parts[1] == ".gitkeep":
+            return False
+        if top == "input" and rel_parts in (
+            ("input", "class_example", "HUONG_DAN.txt"),
+            ("input", "class_example", "output_example", "HUONG_DAN.txt"),
+        ):
+            return False
+        return True
     if top == "config":
         # Never leak user local config/*.toml; ship only *.example.toml and classes/example.toml.
         rel_posix = "/".join(rel_parts)

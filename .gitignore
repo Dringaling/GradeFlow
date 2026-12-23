@@ -22,9 +22,15 @@ config/courses.toml
 config/classes/*.toml
 !config/classes/example.toml
 
-# Dữ liệu runtime (giữ lại .gitkeep để bảo toàn phân cấp thư mục)
+# Dữ liệu runtime (giữ lại .gitkeep và thư mục hướng dẫn class_example)
 input/*
 !input/.gitkeep
+!input/class_example/
+input/class_example/*
+!input/class_example/HUONG_DAN.txt
+!input/class_example/output_example/
+input/class_example/output_example/*
+!input/class_example/output_example/HUONG_DAN.txt
 output/*
 !output/.gitkeep
 data/*

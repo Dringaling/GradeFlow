@@ -128,12 +128,17 @@ def build_parser() -> VietnameseArgumentParser:
     return parser
 
 
+EXAMPLE_CLASS_DIR_NAME = "class_example"
+
+
 def _list_available_classes(root_dir: Path, input_dir_name: str) -> list[str]:
-    """List class subdirectory names found under input/."""
+    """List class subdirectory names found under input/, excluding the starter template."""
     input_dir = root_dir / input_dir_name
     if not input_dir.is_dir():
         return []
-    return sorted(p.name for p in input_dir.iterdir() if p.is_dir())
+    return sorted(
+        p.name for p in input_dir.iterdir() if p.is_dir() and p.name != EXAMPLE_CLASS_DIR_NAME
+    )
 
 
 def _interactive_conflict_resolver(conflicts: list[ConflictItem]) -> dict[str, str]:

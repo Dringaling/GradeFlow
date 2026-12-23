@@ -1,0 +1,25 @@
+HƯỚNG DẪN SỬ DỤNG THƯ MỤC LỚP MẪU (class_example)
+==================================================
+
+1. Cách tạo thư mục cho lớp mới:
+   - Sao chép (copy) toàn bộ thư mục 'class_example' này.
+   - Đổi tên bản sao thành mã lớp của bạn (ví dụ: LOP1, XNTHK3...).
+   - Không cần đặt file điểm trực tiếp vào 'class_example' (menu sẽ tự ẩn thư mục này).
+
+2. Các file cần bỏ vào thư mục lớp (ví dụ: input/LOP1/):
+   - File bảng điểm từng học phần (*.xlsx), ví dụ: BangDiemLopHP_MONA.xlsx.
+     Hệ thống tự nhận diện cột 'ĐIỂM HP', 'XẾP LOẠI', hoặc tự tính từ các cột
+     điểm thành phần có ghi '%' trọng số (vd: Chuyên cần 10%, Cuối kỳ 90%).
+   - (Tùy chọn) File danh sách lớp chuẩn: roster.xlsx, roster.xls hoặc roster.csv
+     để bổ sung ngày sinh, tổ và lọc sinh viên khi bảng điểm ghép nhiều lớp.
+
+3. Thư mục con 'output_example/':
+   - Đã tạo sẵn bên trong để bạn không phải tự tạo tay.
+   - Nếu có file bảng điểm tổng hợp mẫu (*.xlsx) để trích Số ĐVHT, bỏ vào đó
+     (xem chi tiết trong output_example/HUONG_DAN.txt).
+
+4. Sau khi chép xong file:
+   - Mở GradeFlow và chọn mục '[A-Z] Chạy trọn bộ' (hoặc chạy từng bước 1 → 4).
+   - File cấu hình config/classes/<TEN_LOP>.toml sẽ được tự động tạo ở lần chạy đầu.
+   - Nếu muốn đổi môn sang Đạt/Không đạt (pass_fail) hoặc đặt ngưỡng Đạt khác 4.0,
+     chọn mục '6. Cấu hình môn học' trong menu chính.
