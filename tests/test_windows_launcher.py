@@ -16,6 +16,7 @@ def test_windows_scripts_have_utf8_bom_and_crlf() -> None:
     assert ps1_bytes.startswith(b"\xef\xbb\xbf"), "scripts/gradeflow.ps1 must start with UTF-8 BOM for PowerShell 5.1"
     assert b"\r\n" in ps1_bytes, "scripts/gradeflow.ps1 must use CRLF line endings"
     assert b"\n" not in ps1_bytes.replace(b"\r\n", b""), "scripts/gradeflow.ps1 must not contain bare LF"
+    ps1_bytes[3:].decode("ascii")  # keep gradeflow.ps1 messages pure ASCII to avoid Windows console mojibake
 
     assert b"\r\n" in bat_bytes, "gradeflow.bat must use CRLF line endings"
     assert b"\n" not in bat_bytes.replace(b"\r\n", b""), "gradeflow.bat must not contain bare LF"
@@ -45,6 +46,7 @@ def test_gradeflow_ps1_has_transcript_logging_steps_uv_fallback_and_safe_stderr(
     assert "[1/6]" in ps1_text and "[6/6]" in ps1_text
     assert "-m" in ps1_text and "uv" in ps1_text
     assert 'ErrorActionPreference = "Continue"' in ps1_text or "ErrorActionPreference = 'Continue'" in ps1_text
+    assert "[string[]]$allArgs = @()" in ps1_text, "Invoke-Native must avoid scalar string + array concatenation bug"
     assert "Read-Host" in ps1_text
     assert "finally" in ps1_text
 

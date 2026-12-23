@@ -2,12 +2,12 @@
 <#
 .SYNOPSIS
     GradeFlow Windows launcher, installer, A-B updater, and Desktop shortcut creator.
-    Saved as UTF-8 with BOM + CRLF for Windows PowerShell 5.1 compatibility.
+    Uses pure ASCII messages in PowerShell (UTF-8 BOM + CRLF) to avoid console mojibake.
 #>
 
 $ErrorActionPreference = "Stop"
 
-# Ensure UTF-8 encoding for Vietnamese characters and fzf/gum rendering.
+# Configure UTF-8 for child processes (Python, fzf, gum).
 cmd /c "chcp 65001 >nul"
 [Console]::InputEncoding  = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -33,7 +33,7 @@ function Resolve-PythonRunner {
     if (Get-Command python -ErrorAction SilentlyContinue) {
         return @("python")
     }
-    throw "Không tìm thấy Python 3.12+ trên PATH."
+    throw "Khong tim thay Python 3.12+ tren PATH."
 }
 
 function Resolve-UvRunner {
@@ -75,7 +75,7 @@ function Resolve-UvRunner {
     if ($uvModOk) {
         return $pyRunner + @("-m", "uv")
     }
-    throw "Không tìm thấy công cụ uv (đã kiểm tra PATH, thư mục Scripts và python -m uv)."
+    throw "Khong tim thay cong cu uv (da kiem tra PATH, thu muc Scripts va python -m uv)."
 }
 
 function Invoke-Native {
@@ -84,8 +84,13 @@ function Invoke-Native {
         [string[]]$Arguments = @()
     )
     $exe = $Command[0]
-    $prefix = if ($Command.Count -gt 1) { $Command[1..($Command.Count - 1)] } else { @() }
-    $allArgs = $prefix + $Arguments
+    [string[]]$allArgs = @()
+    if ($Command.Count -gt 1) {
+        $allArgs += @($Command[1..($Command.Count - 1)])
+    }
+    if ($Arguments.Count -gt 0) {
+        $allArgs += $Arguments
+    }
     $prevPref = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
@@ -97,7 +102,7 @@ function Invoke-Native {
 }
 
 try {
-    Write-Host "[1/6] Chuẩn bị thư mục dữ liệu và cấu hình mẫu..."
+    Write-Host "[1/6] Chuan bi thu muc du lieu va cau hinh mau..."
     foreach ($dir in @("input", "output", "data")) {
         New-Item -ItemType Directory -Force -Path (Join-Path $GradeFlowRoot $dir) | Out-Null
     }
@@ -114,31 +119,31 @@ try {
 
     $pyRunner = Resolve-PythonRunner
     $uvRunner = Resolve-UvRunner
-    Write-Host "[OK] Dùng uv: $($uvRunner -join " ")"
+    Write-Host "[OK] Dung uv: $($uvRunner -join " ")"
 
-    Write-Host "[2/6] Kiểm tra cập nhật phiên bản mới (A-B)..."
+    Write-Host "[2/6] Kiem tra cap nhat phien ban moi (A-B)..."
     $updateScript = Join-Path $GradeFlowRoot "scripts\self_update.py"
     if ((Test-Path $updateScript) -and ($env:GRADEFLOW_NO_UPDATE -ne "1")) {
         [void](Invoke-Native -Command $pyRunner -Arguments @($updateScript, "--root", $GradeFlowRoot, "--os", "windows"))
     }
 
-    Write-Host "[3/6] Đồng bộ môi trường Python bằng uv..."
+    Write-Host "[3/6] Dong bo moi truong Python bang uv..."
     $syncFlag = if (Test-Path (Join-Path $GradeFlowRoot ".gradeflow-release")) { "--no-dev" } else { "--dev" }
     $rc = Invoke-Native -Command $uvRunner -Arguments @("sync", $syncFlag)
     if ($rc -ne 0) {
-        throw "Lỗi khi chạy uv sync $syncFlag (mã lỗi: $rc)."
+        throw "Loi khi chay uv sync $syncFlag (ma loi: $rc)."
     }
 
-    Write-Host "[4/6] Kiểm tra binary vendor Windows (fzf, gum)..."
+    Write-Host "[4/6] Kiem tra binary vendor Windows (fzf, gum)..."
     $fetchScript = Join-Path $GradeFlowRoot "scripts\fetch_vendor.py"
     if (Test-Path $fetchScript) {
         $rc = Invoke-Native -Command $pyRunner -Arguments @($fetchScript, "--os", "windows", "--root", $GradeFlowRoot)
         if ($rc -ne 0) {
-            throw "Lỗi khi kiểm tra/tải binary vendor Windows (mã lỗi: $rc)."
+            throw "Loi khi kiem tra/tai binary vendor Windows (ma loi: $rc)."
         }
     }
 
-    Write-Host "[5/6] Kiểm tra lối tắt Desktop (GradeFlow.lnk)..."
+    Write-Host "[5/6] Kiem tra loi tat Desktop (GradeFlow.lnk)..."
     $desktopDir   = [Environment]::GetFolderPath("Desktop")
     $shortcutPath = Join-Path $desktopDir "GradeFlow.lnk"
     $batPath      = Join-Path $GradeFlowRoot "gradeflow.bat"
@@ -148,30 +153,30 @@ try {
         $shortcut = $shell.CreateShortcut($shortcutPath)
         $shortcut.TargetPath       = $batPath
         $shortcut.WorkingDirectory = $GradeFlowRoot
-        $shortcut.Description      = "GradeFlow — Công cụ tổng hợp bảng điểm Excel/SQLite"
+        $shortcut.Description      = "GradeFlow - Cong cu tong hop bang diem Excel/SQLite"
         if (Test-Path $icoPath) {
             $shortcut.IconLocation = "$icoPath,0"
         }
         $shortcut.Save()
-        Write-Host "[Hoàn tất] Đã tạo lối tắt GradeFlow trên Desktop."
+        Write-Host "[Hoan tat] Da tao loi tat GradeFlow tren Desktop."
     }
 
-    Write-Host "[6/6] Khởi chạy GradeFlow..."
+    Write-Host "[6/6] Khoi chay GradeFlow..."
     $runArgs = @("run", "gradeflow") + $args
     $rc = Invoke-Native -Command $uvRunner -Arguments $runArgs
     if ($rc -ne 0) {
-        Write-Host "[Cảnh báo] GradeFlow kết thúc với mã lỗi: $rc" -ForegroundColor Yellow
+        Write-Host "[Canh bao] GradeFlow ket thuc voi ma loi: $rc" -ForegroundColor Yellow
     }
 }
 catch {
-    Write-Host "" 
-    Write-Host "[Lỗi] $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "Chi tiết log đã được lưu tại: $LogPath" -ForegroundColor Yellow
+    Write-Host ""
+    Write-Host "[Loi] $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "Chi tiet log da duoc luu tai: $LogPath" -ForegroundColor Yellow
 }
 finally {
     if ($TranscriptStarted) {
         try { Stop-Transcript | Out-Null } catch {}
     }
     Write-Host ""
-    Read-Host "Nhấn Enter để đóng cửa sổ..." | Out-Null
+    Read-Host "Nhan Enter de dong cua so..." | Out-Null
 }
