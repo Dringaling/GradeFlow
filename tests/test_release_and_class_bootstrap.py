@@ -1,0 +1,160 @@
+"""Tests for release.sh uv lock --check and auto-creating missing config/classes/<class_key>.toml."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import subprocess
+import tomllib
+
+from openpyxl import Workbook
+import pytest
+
+from gradeflow.cli import handle_export, handle_import
+from gradeflow.config import (
+    ClassConfig,
+    CourseEntry,
+    load_class_config,
+    save_class_config,
+    save_courses_catalog,
+)
+from gradeflow.db import (
+    connect_database,
+    initialize_schema,
+    insert_exam_record,
+    insert_import_batch,
+    upsert_course,
+    upsert_student,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _write_score_sheet(path: Path, *, object_code: str, official_name: str, pass_fail: bool = False) -> Path:
+    wb = Workbook()
+    ws = wb.active
+    ws.append([f"KẾT QUẢ THI HỌC PHẦN: {official_name}"])
+    ws.append([f"ĐỐI TƯỢNG: {object_code}"])
+    ws.append(["LẦN THI: 1"])
+    ws.append(["NGÀY THI: 10/01/2026"])
+    if pass_fail:
+        ws.append(["MÃ SV", "Họ và tên", "XẾP LOẠI"])
+        ws.append(["SV01", "Nguyễn Văn A", "Đ"])
+    else:
+        ws.append(["MÃ SV", "Họ và tên", "ĐIỂM HP"])
+        ws.append(["SV01", "Nguyễn Văn A", 8.0])
+    wb.save(path)
+    wb.close()
+    return path
+
+
+def test_release_sh_aborts_when_uv_lock_is_out_of_sync(tmp_path: Path) -> None:
+    """release.sh runs `uv lock --check` and aborts before make test/tag if out of sync."""
+    release_script = REPO_ROOT / "scripts" / "release.sh"
+    current_ver = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    tag = f"v{current_ver}"
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(parents=True)
+    log_file = tmp_path / "release.log"
+
+    git_stub = fake_bin / "git"
+    git_stub.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\nif [ \"$1\" = \"status\" ]; then exit 0; fi\nif [ \"$1\" = \"rev-parse\" ]; then exit 1; fi\nexit 0\n",
+        encoding="utf-8",
+    )
+    git_stub.chmod(0o755)
+
+    uv_stub = fake_bin / "uv"
+    uv_stub.write_text(
+        f"#!/usr/bin/env bash\nprintf 'uv %s\\n' \"$*\" >> '{log_file}'\nexit 1\n",
+        encoding="utf-8",
+    )
+    uv_stub.chmod(0o755)
+
+    make_stub = fake_bin / "make"
+    make_stub.write_text(
+        f"#!/usr/bin/env bash\nprintf 'make %s\\n' \"$*\" >> '{log_file}'\nexit 0\n",
+        encoding="utf-8",
+    )
+    make_stub.chmod(0o755)
+
+    env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
+    res = subprocess.run(
+        ["bash", str(release_script), tag],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode != 0
+    assert "uv lock" in (res.stderr + res.stdout).lower()
+    log_text = log_file.read_text(encoding="utf-8") if log_file.exists() else ""
+    assert "uv lock --check" in log_text
+    assert "make test" not in log_text
+
+
+def test_handle_import_auto_creates_missing_class_config_and_preserves_existing(tmp_path: Path) -> None:
+    """handle_import creates config/classes/<class_key>.toml when absent, never overwriting existing."""
+    (tmp_path / "config" / "classes").mkdir(parents=True)
+    (tmp_path / "config" / "rules.toml").write_text(
+        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    save_courses_catalog(tmp_path / "config" / "courses.toml", {})
+
+    class_input = tmp_path / "input" / "NEWCLS"
+    class_input.mkdir(parents=True)
+    _write_score_sheet(class_input / "num.xlsx", object_code="NUM01.2627.NEWCLS", official_name="Môn Số")
+    _write_score_sheet(class_input / "pf.xlsx", object_code="PF01.2627.NEWCLS", official_name="GDTC", pass_fail=True)
+
+    rc = handle_import(class_key="NEWCLS", root_dir=tmp_path)
+    assert rc == 0
+
+    class_cfg_path = tmp_path / "config" / "classes" / "NEWCLS.toml"
+    assert class_cfg_path.is_file()
+    cfg = load_class_config(class_cfg_path)
+    assert cfg.class_key == "NEWCLS"
+    assert cfg.hk1 == ["NUM01"]
+    assert cfg.hk2 == []
+    assert cfg.no_gpa == ["PF01"]
+
+    # Existing config must never be overwritten.
+    custom = ClassConfig(class_key="NEWCLS", display_title="Custom Title", hk1=["CUSTOM"], hk2=[], no_gpa=[])
+    save_class_config(class_cfg_path, custom)
+    rc2 = handle_import(class_key="NEWCLS", root_dir=tmp_path)
+    assert rc2 == 0
+    reloaded = load_class_config(class_cfg_path)
+    assert reloaded.display_title == "Custom Title"
+    assert reloaded.hk1 == ["CUSTOM"]
+
+
+def test_handle_export_auto_creates_missing_class_config_from_db(tmp_path: Path) -> None:
+    """If a class DB already exists without config/classes/<class_key>.toml, export auto-generates it."""
+    (tmp_path / "config" / "classes").mkdir(parents=True)
+    (tmp_path / "templates").mkdir(parents=True)
+    (tmp_path / "templates" / "output_template.xlsx").write_bytes(
+        (REPO_ROOT / "templates" / "output_template.xlsx").read_bytes()
+    )
+    (tmp_path / "config" / "rules.toml").write_text(
+        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    save_courses_catalog(
+        tmp_path / "config" / "courses.toml",
+        {
+            "MON_A": CourseEntry("MON_A", "Môn A", "Môn A", credits=2.0, score_type="numeric", is_gpa_counted=True),
+        },
+    )
+    conn = connect_database(tmp_path / "data" / "NEWCLS" / "grades.db")
+    initialize_schema(conn)
+    upsert_course(conn, course_code="MON_A", official_name="Môn A", display_name="Môn A", credits=2.0, score_type="numeric", is_gpa_counted=True)
+    upsert_student(conn, student_id="SV01", full_name="Nguyễn Văn A", dob="01/01/2004", group_no="1", class_label="L1", cohort="K3")
+    b1 = insert_import_batch(conn, class_key="NEWCLS", file_role="score_sheet", file_name="a.xlsx", file_sha256="s1", course_code="MON_A", attempt_no=1)
+    insert_exam_record(conn, batch_id=b1, class_key="NEWCLS", student_id="SV01", course_code="MON_A", attempt_no=1, exam_date="2026-01-10", score_hp=8.0, status="passed")
+    conn.commit()
+    conn.close()
+
+    out_path = handle_export(class_key="NEWCLS", root_dir=tmp_path)
+    assert out_path.is_file()
+    class_cfg_path = tmp_path / "config" / "classes" / "NEWCLS.toml"
+    assert class_cfg_path.is_file()
+    assert load_class_config(class_cfg_path).hk1 == ["MON_A"]

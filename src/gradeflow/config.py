@@ -422,6 +422,50 @@ def save_class_config(class_config_path: Path, class_config: ClassConfig) -> Non
     class_config_path.write_bytes(tomli_w.dumps(payload).encode("utf-8"))
 
 
+def ensure_class_config(
+    class_config_path: Path,
+    class_key: str,
+    *,
+    course_types: list[tuple[str, str]] | None = None,
+) -> tuple[ClassConfig, bool]:
+    """Load an existing class config or auto-create a starter TOML if absent.
+
+    Places 'numeric' courses in hk1 and 'pass_fail' courses in no_gpa by default.
+    Never overwrites an existing file.
+    """
+    if class_config_path.exists():
+        return load_class_config(class_config_path), False
+
+    hk1: list[str] = []
+    no_gpa: list[str] = []
+    seen: set[str] = set()
+    for code, score_type in course_types or []:
+        if not code or code in seen:
+            continue
+        seen.add(code)
+        if score_type == "pass_fail":
+            no_gpa.append(code)
+        else:
+            hk1.append(code)
+
+    created_cfg = ClassConfig(
+        class_key=class_key,
+        display_title=f"Bảng điểm lớp {class_key}",
+        cohort_label="",
+        filter_by_roster=False,
+        output_filename="",
+        hk1_header="TBC Kỳ 1",
+        hk2_header="TBC Kỳ 2",
+        year_header="Cả năm",
+        hk1=hk1,
+        hk2=[],
+        no_gpa=no_gpa,
+        credit_overrides={},
+    )
+    save_class_config(class_config_path, created_cfg)
+    return created_cfg, True
+
+
 def ensure_local_configs(root_dir: Path) -> list[Path]:
     """Bootstrap local config/*.toml files from *.example.toml if absent (never overwrites).
 

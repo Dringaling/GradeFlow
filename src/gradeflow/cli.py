@@ -11,6 +11,7 @@ from gradeflow.calculator import calculate_class_report
 from gradeflow.config import (
     ClassConfig,
     CourseEntry,
+    ensure_class_config,
     ensure_local_configs,
     load_class_config,
     load_courses_catalog,
@@ -221,6 +222,21 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
             print(UserCancelledError())
             return 0
         summary = apply_import_plan(conn, resolved)
+        class_cfg_path = base_dir / rules.paths.classes_dir / f"{class_key}.toml"
+        if not class_cfg_path.exists():
+            course_pairs: list[tuple[str, str]] = []
+            for sheet in parsed_sheets:
+                entry = catalog.get(sheet.course_code)
+                effective_type = entry.score_type if entry else sheet.score_type
+                course_pairs.append((sheet.course_code, effective_type))
+            _cfg, created = ensure_class_config(
+                class_cfg_path, class_key, course_types=course_pairs
+            )
+            if created:
+                print(
+                    f"  [Cấu hình lớp] Đã tự tạo '{class_cfg_path.name}' "
+                    f"(bạn có thể chỉnh nhóm hk1/hk2/no_gpa trong {rules.paths.classes_dir}/{class_key}.toml)."
+                )
         print(
             importer_messages.IMPORT_SUMMARY.format(
                 class_key=class_key,
@@ -323,19 +339,38 @@ def handle_export(
     base_dir = root_dir if root_dir is not None else Path.cwd()
     rules = load_rules_config(base_dir / "config" / "rules.toml")
     class_config_path = base_dir / rules.paths.classes_dir / f"{class_key}.toml"
-    class_cfg: ClassConfig = load_class_config(class_config_path)
     catalog_path = base_dir / rules.paths.courses_catalog
     catalog: dict[str, CourseEntry] = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
-
-    roster_ids: set[str] | None = None
-    if class_cfg.filter_by_roster:
-        roster_rows = _load_optional_roster(base_dir / rules.paths.input_dir / class_key)
-        roster_ids = {row.student_id for row in roster_rows}
 
     db_path = resolve_db_path(rules, class_key, root_dir=base_dir)
     conn = connect_database(db_path)
     try:
         initialize_schema(conn)
+        if not class_config_path.exists():
+            db_courses = list_courses(conn)
+            course_pairs = [
+                (
+                    code,
+                    catalog[code].score_type if code in catalog else str(row["score_type"]),
+                )
+                for code, row in sorted(db_courses.items())
+            ]
+            class_cfg, created = ensure_class_config(
+                class_config_path, class_key, course_types=course_pairs
+            )
+            if created:
+                print(
+                    f"  [Cấu hình lớp] Đã tự tạo '{class_config_path.name}' "
+                    f"(bạn có thể chỉnh nhóm hk1/hk2/no_gpa trong {rules.paths.classes_dir}/{class_key}.toml)."
+                )
+        else:
+            class_cfg = load_class_config(class_config_path)
+
+        roster_ids: set[str] | None = None
+        if class_cfg.filter_by_roster:
+            roster_rows = _load_optional_roster(base_dir / rules.paths.input_dir / class_key)
+            roster_ids = {row.student_id for row in roster_rows}
+
         report = calculate_class_report(
             conn,
             class_cfg,
