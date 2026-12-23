@@ -80,9 +80,10 @@ jobs:
           files: dist/gradeflow-linux-x86_64.tar.gz
 
   package-windows-x86_64:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - name: Checkout repository (SHA-256)
+        shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -98,41 +99,82 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
       - name: Fetch and verify pinned Windows vendor binaries
-        run: python3 scripts/fetch_vendor.py --os windows --force
+        shell: pwsh
+        run: python scripts/fetch_vendor.py --os windows --force
+
+      - name: Verify PowerShell 5.1 syntax of scripts/gradeflow.ps1
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path "scripts\gradeflow.ps1").Path,
+            [ref]$tokens,
+            [ref]$errors
+          )
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Host "PowerShell 5.1 ParseFile OK (0 errors)."
 
       - name: Package Windows release archive
+        shell: pwsh
         run: |
-          python3 scripts/package_release.py \
-            --tag "${GITHUB_REF_NAME}" \
-            --os windows \
-            --arch x86_64 \
+          python scripts/package_release.py `
+            --tag "$env:GITHUB_REF_NAME" `
+            --os windows `
+            --arch x86_64 `
             --output dist/gradeflow-windows-x86_64.zip
 
-      - name: Smoke test Windows release archive structure
+      - name: Smoke test Windows release archive (extract -> vendor -> uv sync -> gradeflow --help)
+        shell: powershell
         run: |
-          python3 -c '
-          import zipfile, os
-          tag = os.environ["GITHUB_REF_NAME"]
-          prefix = f"GradeFlow-{tag}/"
-          with zipfile.ZipFile("dist/gradeflow-windows-x86_64.zip") as zf:
-              names = set(zf.namelist())
-              assert all(n.startswith(prefix) for n in names), "Archive must not be flat"
-              for req in (
-                  "gradeflow.bat",
-                  "scripts/gradeflow.ps1",
-                  "scripts/self_update.py",
-                  ".gradeflow-release",
-                  "assets/icons/gradeflow.ico",
-                  "vendor/windows/fzf/x86_64/fzf.exe",
-                  "vendor/windows/gum/x86_64/gum.exe",
-                  "input/.gitkeep",
-                  "output/.gitkeep",
-                  "data/.gitkeep",
-              ):
-                  assert (prefix + req) in names, f"Missing {req} in Windows zip"
-          print("Windows release zip structure verified!")
-          '
+          $ErrorActionPreference = "Stop"
+          $tag = $env:GITHUB_REF_NAME
+          $smokeDir = Join-Path $env:TEMP "smoke-win-release"
+          if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
+          Expand-Archive -Path "dist\gradeflow-windows-x86_64.zip" -DestinationPath $smokeDir -Force
+
+          $appDir = Join-Path $smokeDir "GradeFlow-$tag"
+          foreach ($rel in @(
+            "gradeflow.bat",
+            "scripts\gradeflow.ps1",
+            "scripts\self_update.py",
+            ".gradeflow-release",
+            "assets\icons\gradeflow.ico",
+            "vendor\windows\fzf\x86_64\fzf.exe",
+            "vendor\windows\gum\x86_64\gum.exe",
+            "input\.gitkeep",
+            "output\.gitkeep",
+            "data\.gitkeep"
+          )) {
+            $full = Join-Path $appDir $rel
+            if (-not (Test-Path $full)) {
+              throw "Missing required file in Windows release: $rel"
+            }
+          }
+
+          $ErrorActionPreference = "Continue"
+          & (Join-Path $appDir "vendor\windows\fzf\x86_64\fzf.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "fzf.exe --version failed" }
+          & (Join-Path $appDir "vendor\windows\gum\x86_64\gum.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "gum.exe --version failed" }
+
+          Push-Location $appDir
+          try {
+            & uv sync --no-dev
+            if ($LASTEXITCODE -ne 0) { throw "uv sync --no-dev failed" }
+            & uv run gradeflow --help
+            if ($LASTEXITCODE -ne 0) { throw "uv run gradeflow --help failed" }
+          } finally {
+            Pop-Location
+          }
+          Write-Host "Windows release smoke test passed!"
 
       - name: Upload Windows release asset
         uses: softprops/action-gh-release@v2

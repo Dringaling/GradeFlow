@@ -76,7 +76,7 @@ def _should_skip_rel(rel_parts: tuple[str, ...], *, target_os: str) -> bool:
     if not rel_parts:
         return True
     top = rel_parts[0]
-    if top in EXCLUDED_TOP_DIRS or top == ".gradeflow-release":
+    if top in EXCLUDED_TOP_DIRS or top in (".gradeflow-release", "gradeflow-win.log"):
         return True
     if top == ".git":
         return False

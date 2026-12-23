@@ -41,3 +41,4 @@ vendor/gum/x86_64
 dist/
 .update_tmp/
 .gradeflow-release
+gradeflow-win.log
