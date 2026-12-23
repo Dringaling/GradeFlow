@@ -20,6 +20,7 @@ MENU_EXTRACT = "extract-example\tTrích Số ĐVHT từ output_example/"
 MENU_CHECK = "check\tRà soát cảnh báo & ghi đè thủ công"
 MENU_EXPORT = "export\tXuất bảng điểm tổng hợp (.xlsx)"
 MENU_POLICY_FMT = "policy\tChuyển đổi cách tính điểm (Hiện tại: {label})"
+MENU_COURSES = "courses\tCấu hình môn học (loại điểm & ngưỡng Đạt)"
 MENU_EXIT = "exit\tThoát"
 POLICY_SUBMENU_HEADER = "Chuyển đổi cách tính điểm môn chưa có điểm (Hiện tại: {label}):"
 POLICY_LABELS = {
@@ -57,3 +58,53 @@ EXPORT_MODE_FORMULA = "formula\tCông thức Excel động (=SUM, =SUMPRODUCT)"
 NO_ANOMALIES = "Không có cảnh báo nào chưa xử lý cho lớp {class_key}."
 EXAMPLE_DIR_MISSING = "Không tìm thấy thư mục mẫu '{path}'."
 NO_EXAMPLE_FILES = "Không có file .xlsx nào trong '{path}'."
+
+COURSES_LIST_HEADER = "Danh sách môn học lớp {class_key} (dùng chung toàn hệ thống trong courses.toml):"
+COURSES_DETAIL_HEADER = "Cấu hình môn {code} — {name} (Loại: {score_type_label} | Ngưỡng Đạt: {threshold_label}):"
+COURSES_SCORE_TYPE_HEADER = "Chọn loại điểm cho môn {code} — {name}:"
+COURSES_BACK_TO_MAIN = "back\t← Quay lại menu chính"
+COURSES_BACK_TO_LIST = "back\t← Quay lại danh sách môn học"
+COURSES_BACK_TO_DETAIL = "back\t← Quay lại menu môn học"
+COURSES_OPT_SCORE_TYPE_FMT = "score_type\tChuyển đổi loại điểm (Hiện tại: {label})"
+COURSES_OPT_THRESHOLD_FMT = "pass_threshold\tCài đặt mức điểm coi là Đạt (Hiện tại: {label})"
+COURSES_SCORE_TYPE_LABELS = {
+    "numeric": "numeric — Điểm số (CÓ tính vào điểm tổng kết TBC)",
+    "pass_fail": "pass_fail — Đạt/Không đạt (KHÔNG tính vào điểm tổng kết TBC)",
+}
+COURSES_SCORE_TYPE_PREVIEWS = {
+    "numeric": (
+        "Loại điểm: numeric (Điểm số)\n\n"
+        "- CÓ tính vào điểm tổng kết (TBC Kỳ 1, Kỳ 2, Cả năm).\n"
+        "- Hiển thị điểm số gốc ở cột chính.\n"
+        "- Bắt buộc có Số ĐVHT khi xuất báo cáo."
+    ),
+    "pass_fail": (
+        "Loại điểm: pass_fail (Đạt / Không đạt)\n\n"
+        "- KHÔNG tính vào điểm tổng kết (TBC).\n"
+        "- Quy đổi hiển thị Đ / KĐ dựa theo ngưỡng Đạt của môn\n"
+        "  (mặc định kế thừa từ rules.toml: 4.0).\n"
+        "- Giữ nguyên vị trí cột nhưng để trống ô ĐVHT hàng 5."
+    ),
+    "back": "Quay lại menu trước đó (tương đương nhấn phím Esc).",
+}
+COURSES_DETAIL_PREVIEWS = {
+    "score_type": (
+        "Chuyển đổi giữa hai loại điểm:\n"
+        "- numeric: CÓ tính vào điểm tổng kết TBC.\n"
+        "- pass_fail: KHÔNG tính vào TBC, xuất Đ/KĐ.\n\n"
+        "Cấu hình lưu theo từng môn trong config/courses.toml (dùng chung mọi lớp)."
+    ),
+    "pass_threshold": (
+        "Cài đặt ngưỡng điểm tối thiểu coi là 'Đ' (Đạt) cho môn này.\n\n"
+        "- Nhập số từ 0 đến 10 (nhận cả dấu ',' hoặc '.').\n"
+        "- Để trống để đặt lại về mặc định trong rules.toml (4.0).\n"
+        "- Cấu hình dùng chung giữa các lớp trong config/courses.toml."
+    ),
+    "back": "Quay lại danh sách môn học (tương đương nhấn phím Esc).",
+}
+COURSES_NO_COURSES_FOUND = "Chưa tìm thấy môn học nào cho lớp '{class_key}'."
+COURSES_THRESHOLD_PROMPT = "Ngưỡng Đạt 0-10 (trống = mặc định {default}): "
+COURSES_THRESHOLD_INVALID = "Giá trị ngưỡng Đạt không hợp lệ ('{value}'). Chỉ nhập số từ 0 đến 10 hoặc 'default'."
+COURSES_UPDATED = "[Cấu hình môn] Đã lưu {code}: loại={score_type_label}, ngưỡng Đạt={threshold_label}."
+COURSES_THRESHOLD_DEFAULT_LABEL = "{value} (mặc định)"
+COURSES_THRESHOLD_CUSTOM_LABEL = "{value} (riêng môn)"

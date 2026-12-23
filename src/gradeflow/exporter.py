@@ -147,6 +147,8 @@ def export_class_report(
 
     # Validate credits for every GPA-counted course before touching the workbook.
     for code in [*class_cfg.hk1, *class_cfg.hk2]:
+        if report.course_types.get(code) == "pass_fail":
+            continue
         credits = report.course_credits.get(code)
         if credits is None or credits <= 0:
             raise ExportError(
@@ -276,7 +278,7 @@ def export_class_report(
         sheet.merge_cells(start_row=4, start_column=left_col, end_row=4, end_column=right_col)
 
         # Row 5 credits MUST sit in the RIGHT column so SUMPRODUCT ignores left-column text.
-        if code is not None and group != "no_gpa":
+        if code is not None and group != "no_gpa" and report.course_types.get(code) != "pass_fail":
             credit_val = report.course_credits[code]
             right_credit_cell = sheet.cell(5, right_col, _decimal_to_excel_number(credit_val))
             _apply_style(style_r5_hk1_r, right_credit_cell)
@@ -372,7 +374,11 @@ def export_class_report(
                     graded_credit_refs = [
                         f"{get_column_letter(course_columns[c][1])}5"
                         for c in term_codes
-                        if c in report.graded_courses and c in course_columns
+                        if (
+                            c in report.graded_courses
+                            and c in course_columns
+                            and report.course_types.get(c) != "pass_fail"
+                        )
                     ]
                     if not graded_credit_refs:
                         return ""

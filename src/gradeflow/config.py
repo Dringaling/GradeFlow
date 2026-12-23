@@ -111,6 +111,7 @@ class CourseEntry:
     credits: float | None = None
     score_type: str = "numeric"
     is_gpa_counted: bool = True
+    pass_threshold: float | None = None
 
 
 @dataclass
@@ -286,6 +287,27 @@ def load_courses_catalog(catalog_path: Path) -> dict[str, CourseEntry]:
             )
         raw_credits = raw_entry.get("credits")
         credits_value = float(raw_credits) if raw_credits is not None else None
+        raw_threshold = raw_entry.get("pass_threshold")
+        pass_threshold: float | None = None
+        if raw_threshold is not None:
+            try:
+                pass_threshold = float(raw_threshold)
+            except (TypeError, ValueError) as exc:
+                raise ConfigError(
+                    config_messages.INVALID_PASS_THRESHOLD.format(
+                        value=raw_threshold,
+                        course_code=course_code,
+                        path=catalog_path,
+                    )
+                ) from exc
+            if pass_threshold < 0.0 or pass_threshold > 10.0:
+                raise ConfigError(
+                    config_messages.INVALID_PASS_THRESHOLD.format(
+                        value=raw_threshold,
+                        course_code=course_code,
+                        path=catalog_path,
+                    )
+                )
         entries[course_code] = CourseEntry(
             course_code=course_code,
             official_name=str(raw_entry.get("official_name", course_code)),
@@ -294,6 +316,7 @@ def load_courses_catalog(catalog_path: Path) -> dict[str, CourseEntry]:
             credits=credits_value,
             score_type=score_type,
             is_gpa_counted=bool(raw_entry.get("is_gpa_counted", score_type == "numeric")),
+            pass_threshold=pass_threshold,
         )
     return entries
 
@@ -316,9 +339,15 @@ def save_courses_catalog(catalog_path: Path, entries: dict[str, CourseEntry]) ->
             "score_type": entry.score_type,
             "is_gpa_counted": entry.is_gpa_counted,
         }
-        # tomli-w cannot serialize None; omit credits when unset.
+        # tomli-w cannot serialize None; omit credits and pass_threshold when unset.
         if entry.credits is not None:
             entry_dict["credits"] = int(entry.credits) if entry.credits.is_integer() else entry.credits
+        if entry.pass_threshold is not None:
+            entry_dict["pass_threshold"] = (
+                int(entry.pass_threshold)
+                if float(entry.pass_threshold).is_integer()
+                else entry.pass_threshold
+            )
         payload[course_code] = entry_dict
     catalog_path.parent.mkdir(parents=True, exist_ok=True)
     catalog_path.write_bytes(tomli_w.dumps(payload).encode("utf-8"))
@@ -458,6 +487,68 @@ def update_ungraded_policy(rules_path: Path, new_policy: str) -> None:
             lines.append(f'{suffix}\n[gpa]\nungraded_policy = "{new_policy}"\n')
 
     rules_path.write_text("".join(lines), encoding="utf-8")
+
+
+def update_course_settings(
+    catalog_path: Path,
+    course_code: str,
+    *,
+    score_type: str | None = None,
+    pass_threshold: float | None = None,
+    update_threshold: bool = False,
+    fallback_name: str | None = None,
+) -> CourseEntry:
+    """Update shared per-course score_type and/or pass_threshold in config/courses.toml.
+
+    Keeps score_type and is_gpa_counted strictly 1-1:
+    - numeric   <=> is_gpa_counted = True
+    - pass_fail <=> is_gpa_counted = False
+
+    Passing update_threshold=True with pass_threshold=None resets to default (rules.toml).
+    """
+    catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
+    entry = catalog.get(course_code)
+    if entry is None:
+        if fallback_name is None:
+            raise ConfigError(
+                config_messages.COURSE_NOT_FOUND_IN_CATALOG.format(
+                    course_code=course_code,
+                    path=catalog_path,
+                )
+            )
+        entry = CourseEntry(
+            course_code=course_code,
+            official_name=fallback_name,
+            display_name=fallback_name,
+            aliases=[fallback_name],
+        )
+        catalog[course_code] = entry
+
+    if score_type is not None:
+        if score_type not in VALID_SCORE_TYPES:
+            raise ConfigError(
+                config_messages.INVALID_SCORE_TYPE.format(
+                    value=score_type,
+                    course_code=course_code,
+                    path=catalog_path,
+                )
+            )
+        entry.score_type = score_type
+        entry.is_gpa_counted = score_type == "numeric"
+
+    if update_threshold or pass_threshold is not None:
+        if pass_threshold is not None and (pass_threshold < 0.0 or pass_threshold > 10.0):
+            raise ConfigError(
+                config_messages.INVALID_PASS_THRESHOLD.format(
+                    value=pass_threshold,
+                    course_code=course_code,
+                    path=catalog_path,
+                )
+            )
+        entry.pass_threshold = pass_threshold
+
+    save_courses_catalog(catalog_path, catalog)
+    return entry
 
 
 def resolve_db_path(rules: RulesConfig, class_key: str, root_dir: Path | None = None) -> Path:

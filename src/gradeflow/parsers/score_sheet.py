@@ -137,6 +137,20 @@ def _classify_special_code(raw_upper: str) -> str | None:
     return None
 
 
+def _detect_weighted_component_columns(header_cells: list[str]) -> list[tuple[int, str, Decimal]]:
+    """Return (col_idx, header_text, weight_fraction) for every column header containing a '%' weight."""
+    components: list[tuple[int, str, Decimal]] = []
+    for idx, raw_header in enumerate(header_cells):
+        weight = _extract_weight(raw_header)
+        if weight is None:
+            continue
+        norm = normalize_match_key(raw_header)
+        if "diem hp" in norm or "diem hoc phan" in norm or "xep loai" in norm or "bac" in norm:
+            continue
+        components.append((idx, raw_header, weight))
+    return components
+
+
 def _detect_columns(header_cells: list[str]) -> dict[str, int | Decimal | None]:
     """Dynamically locate student, score, component, grade, and note column indices."""
     col_map: dict[str, int | Decimal | None] = {
@@ -225,12 +239,14 @@ def parse_score_sheet(
 
     header_row_idx: int | None = None
     col_map: dict[str, int | Decimal | None] = {}
+    component_cols: list[tuple[int, str, Decimal]] = []
     for row_idx, row_values in enumerate(all_rows):
         cells_text = [clean_cell_text(cell) for cell in row_values]
         normalized_cells = [normalize_match_key(text) for text in cells_text]
         if any(cell in ("ma sv", "masv", "ma sinh vien") for cell in normalized_cells):
             header_row_idx = row_idx
             col_map = _detect_columns(cells_text)
+            component_cols = _detect_weighted_component_columns(cells_text)
             break
 
     if header_row_idx is None or col_map.get("student_id") is None:
@@ -268,6 +284,8 @@ def parse_score_sheet(
     has_score_hp_col = col_map["score_hp"] is not None
     has_rank_col = col_map["rank_pass_fail"] is not None
     score_type = "numeric" if has_score_hp_col else ("pass_fail" if has_rank_col else "numeric")
+    use_weighted_components = not has_score_hp_col and not has_rank_col
+    component_weights_valid = False
 
     special_upper = {code.upper() for code in special_codes}
     pass_upper = {val.upper() for val in pass_values}
@@ -276,6 +294,37 @@ def parse_score_sheet(
 
     records: list[ParsedExamRow] = []
     warnings: list[ParserWarning] = []
+    if use_weighted_components:
+        if not component_cols:
+            warnings.append(
+                ParserWarning(
+                    student_id=None,
+                    course_code=course_code,
+                    severity="error",
+                    issue_code="missing_component_weights",
+                    message_vi=parser_messages.MISSING_COMPONENT_WEIGHTS.format(
+                        file_name=file_path.name
+                    ),
+                )
+            )
+        else:
+            total_weight = sum((weight for _, _, weight in component_cols), Decimal("0"))
+            if total_weight == Decimal("1"):
+                component_weights_valid = True
+            else:
+                total_pct = (total_weight * Decimal("100")).normalize()
+                warnings.append(
+                    ParserWarning(
+                        student_id=None,
+                        course_code=course_code,
+                        severity="error",
+                        issue_code="invalid_component_weights",
+                        message_vi=parser_messages.INVALID_COMPONENT_WEIGHTS.format(
+                            file_name=file_path.name,
+                            total_pct=f"{total_pct:f}",
+                        ),
+                    )
+                )
     system_calc_at: str | None = None
     exported_at: str | None = None
     consecutive_empty_rows = 0
@@ -359,9 +408,48 @@ def parse_score_sheet(
                 status = "pass_dk"
             elif raw_upper in fail_upper:
                 status = "fail_dk"
+        elif use_weighted_components and component_weights_valid:
+            weighted_sum = Decimal("0")
+            special_found: tuple[str, str] | None = None
+            missing_col: str | None = None
+            for comp_idx, comp_header, comp_weight in component_cols:
+                raw_cell = row_values[comp_idx] if comp_idx < len(row_values) else None
+                parsed_val, raw_text = _parse_decimal_cell(raw_cell)
+                raw_upper = raw_text.upper()
+                if parsed_val is not None:
+                    weighted_sum += parsed_val * comp_weight
+                elif raw_upper in special_upper:
+                    special_found = (raw_upper, raw_text)
+                    break
+                else:
+                    missing_col = comp_header
+                    break
+            if special_found is not None:
+                code_upper, code_raw = special_found
+                status = _classify_special_code(code_upper) or "other"
+                score_raw_text = code_raw
+            elif missing_col is not None:
+                warnings.append(
+                    ParserWarning(
+                        student_id=student_id,
+                        course_code=course_code,
+                        severity="warning",
+                        issue_code="missing_component_score",
+                        message_vi=parser_messages.MISSING_COMPONENT_SCORE.format(
+                            course_code=course_code,
+                            student_id=student_id,
+                            column=missing_col,
+                        ),
+                    )
+                )
+            else:
+                score_hp = weighted_sum.quantize(quantize_unit, rounding=ROUND_HALF_UP)
+                score_raw_text = str(score_hp)
+                status = "passed" if score_hp >= pass_threshold else "failed"
 
         if (
-            verify_component_formula
+            not use_weighted_components
+            and verify_component_formula
             and score_hp is not None
             and score_ck is not None
             and score_th is not None

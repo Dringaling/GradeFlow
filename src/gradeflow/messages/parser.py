@@ -15,3 +15,13 @@ UNSUPPORTED_ROSTER_EXT = (
     "Chỉ hỗ trợ .xlsx, .xls hoặc .csv."
 )
 MISSING_ROSTER_HEADER = "Không tìm thấy hàng tiêu đề hợp lệ (cần 'Mã SV') trong file '{file_name}'."
+MISSING_COMPONENT_WEIGHTS = (
+    "File '{file_name}' không có cột 'ĐIỂM HP', 'XẾP LOẠI' và không tìm thấy cột điểm thành phần có '%' trọng số."
+)
+INVALID_COMPONENT_WEIGHTS = (
+    "File '{file_name}' có tổng trọng số các cột điểm thành phần bằng {total_pct}% (khác 100%). "
+    "Không tự tính ĐIỂM HP."
+)
+MISSING_COMPONENT_SCORE = (
+    "Môn {course_code}, SV {student_id}: thiếu hoặc không đọc được điểm thành phần ở cột '{column}'."
+)

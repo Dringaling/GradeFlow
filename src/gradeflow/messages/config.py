@@ -19,3 +19,10 @@ INVALID_VALUE_MODE = (
 INVALID_FORMAT_PATTERN = (
     "Mẫu '{key}' không hợp lệ ('{value}') trong {path}: {detail}."
 )
+INVALID_PASS_THRESHOLD = (
+    "Giá trị pass_threshold không hợp lệ ('{value}') cho môn '{course_code}' trong {path}. "
+    "Chỉ chấp nhận số trong khoảng từ 0 đến 10."
+)
+COURSE_NOT_FOUND_IN_CATALOG = (
+    "Không tìm thấy mã môn '{course_code}' trong {path}."
+)

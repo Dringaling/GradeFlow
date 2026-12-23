@@ -17,11 +17,13 @@ from gradeflow.config import (
     load_rules_config,
     resolve_db_path,
     save_courses_catalog,
+    update_course_settings,
     update_ungraded_policy,
 )
 from gradeflow.db import (
     connect_database,
     initialize_schema,
+    list_courses,
     list_unresolved_anomalies,
     upsert_manual_override,
 )
@@ -104,6 +106,23 @@ def build_parser() -> VietnameseArgumentParser:
         choices=["values", "formula"],
         default=None,
         help="Chế độ xuất: 'values' (số thuần) hoặc 'formula' (công thức Excel)",
+    )
+
+    courses_parser = subparsers.add_parser(
+        "courses", help="Cấu hình loại điểm (numeric/pass_fail) và ngưỡng Đạt theo từng môn"
+    )
+    courses_parser.add_argument("class_key", help="Tên thư mục lớp trong input/ hoặc config/classes/")
+    courses_parser.add_argument("--course", default=None, help="Mã môn học cần chỉnh (chế độ không tương tác)")
+    courses_parser.add_argument(
+        "--score-type",
+        choices=["numeric", "pass_fail"],
+        default=None,
+        help="Loại điểm: 'numeric' (tính TBC) hoặc 'pass_fail' (Đ/KĐ, không tính TBC)",
+    )
+    courses_parser.add_argument(
+        "--pass-threshold",
+        default=None,
+        help="Ngưỡng điểm Đạt 0..10 (nhận ',' hoặc '.'), hoặc 'default' để về mặc định rules.toml",
     )
     return parser
 
@@ -388,6 +407,257 @@ def _build_policy_preview_cmd() -> str:
     )
 
 
+def _build_dict_preview_cmd(attr_name: str) -> str:
+    """Build a cross-platform fzf --preview command reading a dict from gradeflow.messages.cli."""
+    py = sys.executable.replace("\\", "/")
+    return (
+        f'"{py}" -c "import sys; from gradeflow.messages import cli; '
+        f'k=sys.argv[1].split(chr(9))[0].strip(); '
+        f'print(getattr(cli, {attr_name!r}).get(k, k))" {{}}'
+    )
+
+
+def _parse_pass_threshold_arg(raw_value: str) -> tuple[bool, float | None]:
+    """Parse CLI/input threshold string into (valid, float_or_none_for_default)."""
+    cleaned = raw_value.strip()
+    if not cleaned or cleaned.lower() == "default":
+        return True, None
+    try:
+        parsed = float(cleaned.replace(",", "."))
+    except ValueError:
+        return False, None
+    if parsed < 0.0 or parsed > 10.0:
+        return False, None
+    return True, parsed
+
+
+def _format_threshold_label(pass_threshold: float | None, default_threshold: float) -> str:
+    if pass_threshold is None:
+        return cli_messages.COURSES_THRESHOLD_DEFAULT_LABEL.format(value=f"{default_threshold:.1f}")
+    return cli_messages.COURSES_THRESHOLD_CUSTOM_LABEL.format(value=f"{pass_threshold:.1f}")
+
+
+def _load_class_courses_union(root_dir: Path, rules, class_key: str) -> list[tuple[str, str]]:
+    """Return ordered (course_code, display_name) union of class TOML and SQLite DB courses."""
+    catalog_path = root_dir / rules.paths.courses_catalog
+    catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
+
+    ordered_codes: list[str] = []
+    seen: set[str] = set()
+    db_names: dict[str, str] = {}
+
+    class_cfg_path = root_dir / rules.paths.classes_dir / f"{class_key}.toml"
+    if class_cfg_path.exists():
+        class_cfg = load_class_config(class_cfg_path)
+        for code in [*class_cfg.hk1, *class_cfg.hk2, *class_cfg.no_gpa]:
+            if code not in seen:
+                seen.add(code)
+                ordered_codes.append(code)
+
+    db_path = resolve_db_path(rules, class_key, root_dir=root_dir)
+    if db_path.exists():
+        conn = connect_database(db_path)
+        try:
+            for code, row in sorted(list_courses(conn).items()):
+                db_names[code] = str(row["display_name"] or code)
+                if code not in seen:
+                    seen.add(code)
+                    ordered_codes.append(code)
+        finally:
+            conn.close()
+
+    result: list[tuple[str, str]] = []
+    for code in ordered_codes:
+        if code in catalog:
+            name = catalog[code].display_name
+        elif code in db_names:
+            name = db_names[code]
+        else:
+            name = code
+        result.append((code, name))
+    return result
+
+
+def handle_courses(
+    *,
+    class_key: str,
+    course_code: str | None = None,
+    score_type: str | None = None,
+    pass_threshold_raw: str | None = None,
+    root_dir: Path | None = None,
+) -> int:
+    """Configure shared per-course score_type and pass_threshold (interactive or non-interactive)."""
+    base_dir = root_dir if root_dir is not None else Path.cwd()
+    rules = load_rules_config(base_dir / "config" / "rules.toml")
+    catalog_path = base_dir / rules.paths.courses_catalog
+    default_threshold = rules.gpa.pass_threshold
+
+    if course_code is not None or score_type is not None or pass_threshold_raw is not None:
+        if not course_code:
+            print(cli_messages.ARG_REQUIRED_ERROR.format(missing="--course"), file=sys.stderr)
+            return 2
+        update_threshold = pass_threshold_raw is not None
+        threshold_val: float | None = None
+        if pass_threshold_raw is not None:
+            ok, threshold_val = _parse_pass_threshold_arg(pass_threshold_raw)
+            if not ok:
+                print(
+                    cli_messages.COURSES_THRESHOLD_INVALID.format(value=pass_threshold_raw),
+                    file=sys.stderr,
+                )
+                return 2
+        updated = update_course_settings(
+            catalog_path,
+            course_code,
+            score_type=score_type,
+            pass_threshold=threshold_val,
+            update_threshold=update_threshold,
+            fallback_name=course_code,
+        )
+        print(
+            cli_messages.COURSES_UPDATED.format(
+                code=updated.course_code,
+                score_type_label=cli_messages.COURSES_SCORE_TYPE_LABELS[updated.score_type],
+                threshold_label=_format_threshold_label(updated.pass_threshold, default_threshold),
+            )
+        )
+        return 0
+
+    class_courses = _load_class_courses_union(base_dir, rules, class_key)
+    if not class_courses:
+        print(cli_messages.COURSES_NO_COURSES_FOUND.format(class_key=class_key))
+        return 0
+
+    while True:
+        catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
+        list_items: list[str] = []
+        name_by_code: dict[str, str] = {}
+        for code, display_name in class_courses:
+            name_by_code[code] = display_name
+            entry = catalog.get(code)
+            cur_type = entry.score_type if entry else "numeric"
+            cur_thr = entry.pass_threshold if entry else None
+            short_type = "numeric (tính TBC)" if cur_type == "numeric" else "pass_fail (Đ/KĐ)"
+            thr_str = _format_threshold_label(cur_thr, default_threshold)
+            list_items.append(f"{code}\t{display_name} | {short_type} | Đạt >= {thr_str}")
+        list_items.append(cli_messages.COURSES_BACK_TO_MAIN)
+
+        try:
+            picked_line = fzf_select_one(
+                list_items,
+                prompt="Chọn môn > ",
+                header=cli_messages.COURSES_LIST_HEADER.format(class_key=class_key),
+                root_dir=base_dir,
+            )
+        except UserCancelledError:
+            return 0
+
+        picked_code = picked_line.split("\t", 1)[0].strip()
+        if picked_code == "back":
+            return 0
+
+        picked_name = name_by_code.get(picked_code, picked_code)
+        while True:
+            catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
+            entry = catalog.get(picked_code)
+            cur_type = entry.score_type if entry else "numeric"
+            cur_thr = entry.pass_threshold if entry else None
+            cur_type_label = cli_messages.COURSES_SCORE_TYPE_LABELS[cur_type]
+            cur_thr_label = _format_threshold_label(cur_thr, default_threshold)
+
+            detail_items = [
+                cli_messages.COURSES_OPT_SCORE_TYPE_FMT.format(label=cur_type_label),
+                cli_messages.COURSES_OPT_THRESHOLD_FMT.format(label=cur_thr_label),
+                cli_messages.COURSES_BACK_TO_LIST,
+            ]
+            try:
+                opt_line = fzf_select_one(
+                    detail_items,
+                    prompt=f"{picked_code} > ",
+                    header=cli_messages.COURSES_DETAIL_HEADER.format(
+                        code=picked_code,
+                        name=picked_name,
+                        score_type_label=cur_type_label,
+                        threshold_label=cur_thr_label,
+                    ),
+                    preview_cmd=_build_dict_preview_cmd("COURSES_DETAIL_PREVIEWS"),
+                    root_dir=base_dir,
+                )
+            except UserCancelledError:
+                break
+
+            opt_key = opt_line.split("\t", 1)[0].strip()
+            if opt_key == "back":
+                break
+            if opt_key == "score_type":
+                type_items = [
+                    f"numeric\t{cli_messages.COURSES_SCORE_TYPE_LABELS['numeric']}"
+                    + (" [Đang dùng]" if cur_type == "numeric" else ""),
+                    f"pass_fail\t{cli_messages.COURSES_SCORE_TYPE_LABELS['pass_fail']}"
+                    + (" [Đang dùng]" if cur_type == "pass_fail" else ""),
+                    cli_messages.COURSES_BACK_TO_DETAIL,
+                ]
+                try:
+                    type_line = fzf_select_one(
+                        type_items,
+                        prompt="Loại điểm > ",
+                        header=cli_messages.COURSES_SCORE_TYPE_HEADER.format(
+                            code=picked_code, name=picked_name
+                        ),
+                        preview_cmd=_build_dict_preview_cmd("COURSES_SCORE_TYPE_PREVIEWS"),
+                        root_dir=base_dir,
+                    )
+                except UserCancelledError:
+                    continue
+                new_type = type_line.split("\t", 1)[0].strip()
+                if new_type in ("numeric", "pass_fail"):
+                    updated = update_course_settings(
+                        catalog_path,
+                        picked_code,
+                        score_type=new_type,
+                        fallback_name=picked_name,
+                    )
+                    print(
+                        cli_messages.COURSES_UPDATED.format(
+                            code=updated.course_code,
+                            score_type_label=cli_messages.COURSES_SCORE_TYPE_LABELS[updated.score_type],
+                            threshold_label=_format_threshold_label(
+                                updated.pass_threshold, default_threshold
+                            ),
+                        )
+                    )
+            elif opt_key == "pass_threshold":
+                placeholder = f"{cur_thr:.1f}" if cur_thr is not None else ""
+                try:
+                    raw_thr = gum_input(
+                        cli_messages.COURSES_THRESHOLD_PROMPT.format(default=f"{default_threshold:.1f}"),
+                        placeholder=placeholder,
+                        root_dir=base_dir,
+                    )
+                except UserCancelledError:
+                    continue
+                ok, parsed_thr = _parse_pass_threshold_arg(raw_thr)
+                if not ok:
+                    print(cli_messages.COURSES_THRESHOLD_INVALID.format(value=raw_thr), file=sys.stderr)
+                    continue
+                updated = update_course_settings(
+                    catalog_path,
+                    picked_code,
+                    pass_threshold=parsed_thr,
+                    update_threshold=True,
+                    fallback_name=picked_name,
+                )
+                print(
+                    cli_messages.COURSES_UPDATED.format(
+                        code=updated.course_code,
+                        score_type_label=cli_messages.COURSES_SCORE_TYPE_LABELS[updated.score_type],
+                        threshold_label=_format_threshold_label(
+                            updated.pass_threshold, default_threshold
+                        ),
+                    )
+                )
+
+
 def _run_policy_submenu(root_dir: Path, current_policy: str) -> None:
     """Open the fzf submenu to switch gpa.ungraded_policy in config/rules.toml."""
     current_label = cli_messages.POLICY_LABELS.get(current_policy, current_policy)
@@ -430,6 +700,7 @@ def _run_interactive_menu(root_dir: Path) -> int:
                 cli_messages.MENU_CHECK,
                 cli_messages.MENU_EXPORT,
                 cli_messages.MENU_POLICY_FMT.format(label=policy_label),
+                cli_messages.MENU_COURSES,
                 cli_messages.MENU_EXIT,
             ],
             prompt="GradeFlow > ",
@@ -472,6 +743,9 @@ def _run_interactive_menu(root_dir: Path) -> int:
             mode = mode_line.split("\t", 1)[0].strip()
             handle_export(class_key=class_key, mode_override=mode, root_dir=root_dir)
             return 0
+        if action == "courses":
+            handle_courses(class_key=class_key, root_dir=root_dir)
+            continue
         return 0
 
 
@@ -503,6 +777,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "export":
             handle_export(class_key=args.class_key, mode_override=args.mode)
             return 0
+        if args.command == "courses":
+            return handle_courses(
+                class_key=args.class_key,
+                course_code=args.course,
+                score_type=args.score_type,
+                pass_threshold_raw=args.pass_threshold,
+            )
     except UserCancelledError as exc:
         print(str(exc))
         return 0

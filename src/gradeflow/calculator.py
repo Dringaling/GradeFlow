@@ -72,6 +72,7 @@ class ClassReport:
     anomalies: list[dict[str, object]] = field(default_factory=list)
     ungraded_policy: str = "treat_as_zero"
     graded_courses: set[str] = field(default_factory=set)
+    course_types: dict[str, str] = field(default_factory=dict)
 
 
 def round_half_up(value: Decimal, decimals: int) -> Decimal:
@@ -87,15 +88,23 @@ def round_half_up(value: Decimal, decimals: int) -> Decimal:
     return value.quantize(quantize_unit, rounding=ROUND_HALF_UP)
 
 
-def _format_attempt_token(attempt: AttemptEntry, decimal_separator: str) -> str:
+def _format_attempt_token(
+    attempt: AttemptEntry,
+    decimal_separator: str,
+    *,
+    is_pass_fail: bool = False,
+    pass_threshold: Decimal = Decimal("4.0"),
+) -> str:
     """Format a single exam attempt for display in the left-hand history column."""
     if attempt.status == "pass_dk":
         return "Đ"
     if attempt.status == "fail_dk":
         return "KĐ"
     if attempt.score_hp is not None:
-        formatted = f"{round_half_up(attempt.score_hp, 1)}"
-        return formatted.replace(".", decimal_separator)
+        rounded = round_half_up(attempt.score_hp, 1)
+        if is_pass_fail:
+            return "Đ" if rounded >= pass_threshold else "KĐ"
+        return f"{rounded}".replace(".", decimal_separator)
     if attempt.status in SPECIAL_STATUS_CODES:
         return attempt.score_raw_text or SPECIAL_STATUS_CODES[attempt.status]
     return attempt.score_raw_text or ""
@@ -182,18 +191,27 @@ def calculate_class_report(
     course_labels: dict[str, str] = {}
     course_credits: dict[str, Decimal | None] = {}
     course_types: dict[str, str] = {}
+    course_thresholds: dict[str, Decimal] = {}
+    default_threshold = Decimal(str(gpa_cfg.pass_threshold))
     for code in all_courses:
         if code in catalog:
             course_labels[code] = catalog[code].display_name
             course_types[code] = catalog[code].score_type
+            course_thresholds[code] = (
+                Decimal(str(catalog[code].pass_threshold))
+                if catalog[code].pass_threshold is not None
+                else default_threshold
+            )
         elif code in db_courses:
             course_labels[code] = str(db_courses[code]["display_name"])
             course_types[code] = str(db_courses[code]["score_type"])
+            course_thresholds[code] = default_threshold
         else:
             course_labels[code] = code
             course_types[code] = "pass_fail" if code in class_config.no_gpa else "numeric"
+            course_thresholds[code] = default_threshold
 
-        if code in class_config.no_gpa:
+        if code in class_config.no_gpa or course_types[code] == "pass_fail":
             course_credits[code] = None
         else:
             course_credits[code] = _resolve_credits(code, class_config, catalog, db_courses)
@@ -275,10 +293,20 @@ def calculate_class_report(
                 attempts_map.get((student_id, code), []),
                 key=lambda item: (item.exam_date, item.attempt_no),
             )
+            is_pf = course_types[code] == "pass_fail"
+            threshold = course_thresholds[code]
             has_special = any(item.status in SPECIAL_STATUS_CODES for item in attempts)
             tokens = [
                 tok
-                for tok in (_format_attempt_token(a, history_cfg.decimal_separator) for a in attempts)
+                for tok in (
+                    _format_attempt_token(
+                        a,
+                        history_cfg.decimal_separator,
+                        is_pass_fail=is_pf,
+                        pass_threshold=threshold,
+                    )
+                    for a in attempts
+                )
                 if tok
             ]
             # Show left-hand history when >=2 attempts OR special code present, even on 1 attempt.
@@ -290,10 +318,20 @@ def calculate_class_report(
             history_text = history_cfg.separator.join(tokens) if should_show_history else ""
 
             final_value: Decimal | str | None = None
-            if course_types[code] == "pass_fail":
-                if any(a.status == "pass_dk" for a in attempts):
+            if is_pf:
+                has_pass = any(
+                    a.status == "pass_dk"
+                    or (a.score_hp is not None and round_half_up(a.score_hp, 1) >= threshold)
+                    for a in attempts
+                )
+                has_fail = any(
+                    a.status == "fail_dk"
+                    or (a.score_hp is not None and round_half_up(a.score_hp, 1) < threshold)
+                    for a in attempts
+                )
+                if has_pass:
                     final_value = "Đ"
-                elif any(a.status == "fail_dk" for a in attempts):
+                elif has_fail:
                     final_value = "KĐ"
             else:
                 numeric_scores = [a.score_hp for a in attempts if a.score_hp is not None]
@@ -364,4 +402,5 @@ def calculate_class_report(
         anomalies=anomalies_list,
         ungraded_policy=gpa_cfg.ungraded_policy,
         graded_courses=graded_courses,
+        course_types=course_types,
     )
