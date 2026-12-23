@@ -719,6 +719,18 @@ def _run_policy_submenu(root_dir: Path, current_policy: str) -> None:
         print(cli_messages.POLICY_UPDATED.format(label=cli_messages.POLICY_LABELS[new_policy]))
 
 
+def _format_fixed_menu_row(raw_item: str, *, key_width: int = 10) -> str:
+    """Keep the full command key in field 1 (for parsing/preview) and show a fixed-width truncated column."""
+    if "\t" not in raw_item:
+        return raw_item
+    key, label = raw_item.split("\t", 1)
+    if len(key) > key_width:
+        display_key = key[: key_width - 1] + "…"
+    else:
+        display_key = key.ljust(key_width)
+    return f"{key}\t{display_key}  {label}"
+
+
 def _run_interactive_menu(root_dir: Path) -> int:
     """Launch the interactive fzf/gum main menu."""
     rules_path = root_dir / "config" / "rules.toml"
@@ -727,8 +739,9 @@ def _run_interactive_menu(root_dir: Path) -> int:
         current_policy = rules.gpa.ungraded_policy
         policy_label = cli_messages.POLICY_LABELS.get(current_policy, current_policy)
 
-        action_line = fzf_select_one(
-            [
+        menu_items = [
+            _format_fixed_menu_row(item)
+            for item in (
                 cli_messages.MENU_ALL,
                 cli_messages.MENU_IMPORT,
                 cli_messages.MENU_EXTRACT,
@@ -737,7 +750,10 @@ def _run_interactive_menu(root_dir: Path) -> int:
                 cli_messages.MENU_POLICY_FMT.format(label=policy_label),
                 cli_messages.MENU_COURSES,
                 cli_messages.MENU_EXIT,
-            ],
+            )
+        ]
+        action_line = fzf_select_one(
+            menu_items,
             prompt="GradeFlow > ",
             header=cli_messages.MENU_TITLE,
             preview_cmd=_build_dict_preview_cmd("MENU_PREVIEWS"),

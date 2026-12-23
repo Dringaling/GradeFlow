@@ -93,3 +93,35 @@ def test_interactive_main_menu_and_export_mode_pass_preview_cmd(tmp_path: Path) 
     assert len(seen_previews) == 3
     assert seen_previews[0] is not None and "MENU_PREVIEWS" in seen_previews[0]
     assert seen_previews[2] is not None and "EXPORT_MODE_PREVIEWS" in seen_previews[2]
+
+
+def test_main_menu_rows_align_with_fixed_width_truncated_key_column(tmp_path: Path) -> None:
+    """Long command keys like extract-example are truncated to fixed width so labels align vertically."""
+    (tmp_path / "config").mkdir(parents=True)
+    (tmp_path / "input" / "TEST1").mkdir(parents=True)
+    (tmp_path / "config" / "rules.toml").write_text(
+        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    captured_items: list[str] = []
+
+    def fake_fzf(items: list[str], **_kwargs) -> str:
+        captured_items.extend(items)
+        return "exit\t"
+
+    with patch("gradeflow.cli.fzf_select_one", side_effect=fake_fzf):
+        rc = _run_interactive_menu(tmp_path)
+
+    assert rc == 0
+    display_cols = [item.split("\t", 1)[1] for item in captured_items]
+    # Every visible row puts its Vietnamese label starting at the exact same offset (10 + 2 = 12).
+    for item, visible in zip(captured_items, display_cols, strict=True):
+        raw_key = item.split("\t", 1)[0]
+        assert len(visible[:10]) == 10, f"Unaligned key column for {raw_key}: {visible!r}"
+        assert visible[10:12] == "  ", f"Missing 2-space separator for {raw_key}: {visible!r}"
+        assert visible[12:].strip(), f"Empty label for {raw_key}: {visible!r}"
+    # Full key is preserved before \t for parsing and preview lookup.
+    assert any(item.startswith("extract-example\t") for item in captured_items)
+    extract_visible = next(item.split("\t", 1)[1] for item in captured_items if item.startswith("extract-example\t"))
+    assert extract_visible.startswith("extract-e…  2. ")

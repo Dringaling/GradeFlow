@@ -128,6 +128,8 @@ def fzf_select_one(
         "--border=rounded",
         f"--height={height}",
     ]
+    if items and all("\t" in item for item in items):
+        cmd.extend(["--delimiter", "\t", "--with-nth", "2.."])
     if header:
         cmd.extend(["--header", header])
     if preview_cmd:
