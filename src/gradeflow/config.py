@@ -112,6 +112,7 @@ class CourseEntry:
     score_type: str = "numeric"
     is_gpa_counted: bool = True
     pass_threshold: float | None = None
+    output_alias: str | None = None
 
 
 @dataclass
@@ -308,6 +309,8 @@ def load_courses_catalog(catalog_path: Path) -> dict[str, CourseEntry]:
                         path=catalog_path,
                     )
                 )
+        raw_output_alias = raw_entry.get("output_alias")
+        output_alias = str(raw_output_alias).strip() if raw_output_alias is not None else ""
         entries[course_code] = CourseEntry(
             course_code=course_code,
             official_name=str(raw_entry.get("official_name", course_code)),
@@ -317,6 +320,7 @@ def load_courses_catalog(catalog_path: Path) -> dict[str, CourseEntry]:
             score_type=score_type,
             is_gpa_counted=bool(raw_entry.get("is_gpa_counted", score_type == "numeric")),
             pass_threshold=pass_threshold,
+            output_alias=output_alias or None,
         )
     return entries
 
@@ -339,7 +343,7 @@ def save_courses_catalog(catalog_path: Path, entries: dict[str, CourseEntry]) ->
             "score_type": entry.score_type,
             "is_gpa_counted": entry.is_gpa_counted,
         }
-        # tomli-w cannot serialize None; omit credits and pass_threshold when unset.
+        # tomli-w cannot serialize None; omit credits, pass_threshold, and output_alias when unset.
         if entry.credits is not None:
             entry_dict["credits"] = int(entry.credits) if entry.credits.is_integer() else entry.credits
         if entry.pass_threshold is not None:
@@ -348,6 +352,8 @@ def save_courses_catalog(catalog_path: Path, entries: dict[str, CourseEntry]) ->
                 if float(entry.pass_threshold).is_integer()
                 else entry.pass_threshold
             )
+        if entry.output_alias is not None and entry.output_alias.strip():
+            entry_dict["output_alias"] = entry.output_alias.strip()
         payload[course_code] = entry_dict
     catalog_path.parent.mkdir(parents=True, exist_ok=True)
     catalog_path.write_bytes(tomli_w.dumps(payload).encode("utf-8"))
@@ -540,15 +546,20 @@ def update_course_settings(
     score_type: str | None = None,
     pass_threshold: float | None = None,
     update_threshold: bool = False,
+    credits: float | None = None,
+    update_credits: bool = False,
+    output_alias: str | None = None,
+    update_output_alias: bool = False,
     fallback_name: str | None = None,
 ) -> CourseEntry:
-    """Update shared per-course score_type and/or pass_threshold in config/courses.toml.
+    """Update shared per-course settings in config/courses.toml.
 
     Keeps score_type and is_gpa_counted strictly 1-1:
     - numeric   <=> is_gpa_counted = True
     - pass_fail <=> is_gpa_counted = False
 
     Passing update_threshold=True with pass_threshold=None resets to default (rules.toml).
+    Passing update_output_alias=True with output_alias=None clears output_alias.
     """
     catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
     entry = catalog.get(course_code)
@@ -590,6 +601,21 @@ def update_course_settings(
                 )
             )
         entry.pass_threshold = pass_threshold
+
+    if update_credits or credits is not None:
+        if credits is not None and credits <= 0.0:
+            raise ConfigError(
+                config_messages.INVALID_CREDITS.format(
+                    value=credits,
+                    course_code=course_code,
+                    path=catalog_path,
+                )
+            )
+        entry.credits = credits
+
+    if update_output_alias or output_alias is not None:
+        cleaned_alias = output_alias.strip() if output_alias is not None else ""
+        entry.output_alias = cleaned_alias or None
 
     save_courses_catalog(catalog_path, catalog)
     return entry

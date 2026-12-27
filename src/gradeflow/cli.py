@@ -40,8 +40,12 @@ from gradeflow.importer import (
 from gradeflow.messages import cli as cli_messages
 from gradeflow.messages import exporter as exporter_messages
 from gradeflow.messages import importer as importer_messages
-from gradeflow.parsers import is_temp_office_file
-from gradeflow.parsers.output_example import detect_credit_conflicts, extract_example_credits
+from gradeflow.parsers import is_temp_office_file, normalize_match_key
+from gradeflow.parsers.output_example import (
+    CreditConflict,
+    extract_example_credits,
+    plan_example_credit_updates,
+)
 from gradeflow.parsers.roster import parse_roster
 from gradeflow.parsers.score_sheet import parse_score_sheet
 from gradeflow.tui_fzf import fzf_select_one, gum_choose, gum_confirm, gum_input
@@ -88,6 +92,12 @@ def build_parser() -> VietnameseArgumentParser:
         default=None,
         help="Chế độ xuất: 'values' (số thuần) hoặc 'formula' (công thức Excel)",
     )
+    all_parser.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="Tự động chấp nhận khớp tương đối duy nhất (1-1) và cập nhật ĐVHT khi chạy không tương tác",
+    )
 
     import_parser = subparsers.add_parser("import", help="Nạp bảng điểm học phần vào SQLite")
     import_parser.add_argument("class_key", help="Tên thư mục lớp trong input/")
@@ -96,6 +106,12 @@ def build_parser() -> VietnameseArgumentParser:
         "extract-example", help="Trích Số ĐVHT từ thư mục output_example/"
     )
     extract_parser.add_argument("class_key", help="Tên thư mục lớp trong input/")
+    extract_parser.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="Tự động chấp nhận khớp tương đối duy nhất (1-1) và cập nhật ĐVHT khi chạy không tương tác",
+    )
 
     check_parser = subparsers.add_parser("check", help="Rà soát cảnh báo chưa xử lý")
     check_parser.add_argument("class_key", help="Tên thư mục lớp trong input/")
@@ -124,6 +140,16 @@ def build_parser() -> VietnameseArgumentParser:
         "--pass-threshold",
         default=None,
         help="Ngưỡng điểm Đạt 0..10 (nhận ',' hoặc '.'), hoặc 'default' để về mặc định rules.toml",
+    )
+    courses_parser.add_argument(
+        "--credits",
+        default=None,
+        help="Số ĐVHT (tín chỉ) lớn hơn 0 (nhận ',' hoặc '.')",
+    )
+    courses_parser.add_argument(
+        "--output-alias",
+        default=None,
+        help="Tên môn hiển thị trên báo cáo đầu ra (hoặc 'default' để dùng lại tên gốc)",
     )
     return parser
 
@@ -207,7 +233,11 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
         )
         for p in sheet_paths
     ]
-    catalog, catalog_changes = sync_courses_catalog_from_sheets(catalog_path, parsed_sheets)
+    catalog, catalog_changes = sync_courses_catalog_from_sheets(
+        catalog_path,
+        parsed_sheets,
+        classes_dir=base_dir / rules.paths.classes_dir,
+    )
     for note in catalog_changes:
         print(f"  [Cập nhật catalog] {note}")
 
@@ -257,8 +287,96 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
     return 0
 
 
-def handle_extract_example(*, class_key: str, root_dir: Path | None = None) -> int:
-    """Extract course credits from output_example/ and report conflicts vs courses.toml."""
+def _parse_credits_arg(raw_value: str) -> tuple[bool, float | None]:
+    """Parse positive credit value accepting ',' or '.' decimal separator."""
+    cleaned = raw_value.strip()
+    if not cleaned:
+        return False, None
+    try:
+        parsed = float(cleaned.replace(",", "."))
+    except ValueError:
+        return False, None
+    if parsed <= 0.0:
+        return False, None
+    return True, parsed
+
+
+def _format_credits_label(credits: float | None) -> str:
+    if credits is None:
+        return cli_messages.COURSES_CREDITS_UNSET_LABEL
+    return str(int(credits)) if float(credits).is_integer() else f"{credits:g}"
+
+
+def _format_output_alias_label(output_alias: str | None, fallback_name: str) -> str:
+    if output_alias and output_alias.strip():
+        return output_alias.strip()
+    return cli_messages.COURSES_OUTPUT_ALIAS_DEFAULT_LABEL.format(name=fallback_name)
+
+
+def _prompt_missing_credits_interactive(
+    base_dir: Path,
+    catalog_path: Path,
+    class_key: str,
+    missing_codes: list[str],
+    catalog: dict[str, CourseEntry],
+) -> None:
+    """Interactively ask user to fill credits or switch to pass_fail for courses missing ĐVHT."""
+    if not missing_codes or not sys.stdin.isatty():
+        return
+    print(f"Còn {len(missing_codes)} môn tính TBC của lớp {class_key} chưa có Số ĐVHT:")
+    for code in missing_codes:
+        entry = catalog.get(code)
+        name = entry.official_name if entry else code
+        print(f"  - {code} ({name})")
+        try:
+            action = gum_choose(
+                [
+                    "Nhập Số ĐVHT ngay",
+                    "Chuyển môn sang pass_fail (Đ/KĐ, không tính TBC)",
+                    "Bỏ qua (tự sửa sau ở mục 6. Cấu hình môn học)",
+                ],
+                header=f"Môn {code} ({name}) chưa có Số ĐVHT. Chọn cách xử lý:",
+                root_dir=base_dir,
+            )
+        except UserCancelledError:
+            return
+
+        if action.startswith("Nhập Số ĐVHT"):
+            try:
+                raw_cr = gum_input(cli_messages.COURSES_CREDITS_PROMPT, root_dir=base_dir)
+            except UserCancelledError:
+                continue
+            ok, parsed_cr = _parse_credits_arg(raw_cr)
+            if not ok or parsed_cr is None:
+                print(cli_messages.COURSES_CREDITS_INVALID.format(value=raw_cr), file=sys.stderr)
+                continue
+            updated = update_course_settings(
+                catalog_path,
+                code,
+                credits=parsed_cr,
+                update_credits=True,
+                fallback_name=name,
+            )
+            catalog[code] = updated
+            print(f"  [ĐVHT] Đã lưu {code} = {_format_credits_label(updated.credits)} ĐVHT.")
+        elif action.startswith("Chuyển môn sang pass_fail"):
+            updated = update_course_settings(
+                catalog_path,
+                code,
+                score_type="pass_fail",
+                fallback_name=name,
+            )
+            catalog[code] = updated
+            print(f"  [Loại điểm] Đã chuyển {code} sang pass_fail (không tính TBC).")
+
+
+def handle_extract_example(
+    *,
+    class_key: str,
+    root_dir: Path | None = None,
+    auto_yes: bool = False,
+) -> int:
+    """Extract course credits from output_example/, auto-fill Tier-1 matches, and confirm Tier-2/conflicts."""
     base_dir = root_dir if root_dir is not None else Path.cwd()
     rules = load_rules_config(base_dir / "config" / "rules.toml")
     example_dir = base_dir / rules.paths.input_dir / class_key / rules.output_example.subdir_name
@@ -271,24 +389,162 @@ def handle_extract_example(*, class_key: str, root_dir: Path | None = None) -> i
         print(cli_messages.NO_EXAMPLE_FILES.format(path=example_dir), file=sys.stderr)
         return 1
 
-    chosen_file = files[0] if len(files) == 1 else Path(fzf_select_one([str(p) for p in files], prompt="Chọn file mẫu: "))
+    chosen_file = (
+        files[0]
+        if len(files) == 1
+        else Path(fzf_select_one([str(p) for p in files], prompt="Chọn file mẫu: ", root_dir=base_dir))
+    )
     extracted = extract_example_credits(chosen_file, credit_label_regex=rules.output_example.credit_label_regex)
     catalog_path = base_dir / rules.paths.courses_catalog
     catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
-    conflicts = detect_credit_conflicts(extracted, catalog)
+
+    class_courses = _load_class_courses_union(base_dir, rules, class_key)
+    class_course_codes = {code for code, _ in class_courses if code in catalog}
+    plan = plan_example_credit_updates(
+        extracted,
+        catalog,
+        class_course_codes=class_course_codes or None,
+    )
 
     print(f"Đã trích {len(extracted)} môn từ '{chosen_file.name}':")
     for item in extracted:
         print(f"  - {item.raw_name}: ĐVHT={item.credits}")
+
+    catalog_dirty = False
+    conflicts: list[CreditConflict] = list(plan.conflicts)
+
+    # Tier 1: Auto-fill missing credits and output_alias for unambiguous exact matches.
+    for fill in plan.auto_fills:
+        entry = catalog[fill.course_code]
+        notes: list[str] = []
+        if fill.example_credits is not None and entry.credits is None:
+            entry.credits = fill.example_credits
+            notes.append(f"ĐVHT={_format_credits_label(entry.credits)}")
+            catalog_dirty = True
+        if (
+            entry.output_alias is None
+            and fill.example_name.strip()
+            and fill.example_name.strip() != entry.official_name.strip()
+        ):
+            entry.output_alias = fill.example_name.strip()
+            notes.append(f"output_alias='{entry.output_alias}'")
+            catalog_dirty = True
+        if notes:
+            print(f"  [Tự khớp] {fill.course_code} <- '{fill.example_name}' ({', '.join(notes)})")
+
+    # Tier 2: Relative or ambiguous matches — always ask user interactively (or accept 1-1 with --yes).
+    is_tty = sys.stdin.isatty()
+    for rel in plan.relative_matches:
+        ex_item = rel.example_entry
+        chosen_code: str | None = None
+        if len(rel.candidate_codes) == 1:
+            cand_code = rel.candidate_codes[0]
+            cand_entry = catalog[cand_code]
+            prompt_msg = cli_messages.EXAMPLE_RELATIVE_MATCH_CONFIRM.format(
+                code=cand_code,
+                input_name=cand_entry.official_name,
+                example_name=ex_item.raw_name,
+            )
+            if auto_yes:
+                chosen_code = cand_code
+            elif is_tty:
+                try:
+                    if gum_confirm(prompt_msg, root_dir=base_dir):
+                        chosen_code = cand_code
+                except UserCancelledError:
+                    chosen_code = None
+            else:
+                print(
+                    f"  [Cảnh báo] {prompt_msg} "
+                    "(Chạy tương tác hoặc truyền --yes để xác nhận khớp.)"
+                )
+        else:
+            if is_tty:
+                options = [
+                    f"{c}\t{c} — {catalog[c].official_name}" for c in rel.candidate_codes
+                ]
+                options.append("skip\tBỏ qua — Không khớp môn này")
+                try:
+                    picked = fzf_select_one(
+                        options,
+                        prompt="Chọn mã môn khớp > ",
+                        header=f"Cột mẫu '{ex_item.raw_name}' (ĐVHT={ex_item.credits}) khớp nhiều mã môn:",
+                        root_dir=base_dir,
+                    )
+                    key = picked.split("\t", 1)[0].strip()
+                    if key in catalog:
+                        chosen_code = key
+                except UserCancelledError:
+                    chosen_code = None
+            else:
+                print(
+                    f"  [Cảnh báo] Cột mẫu '{ex_item.raw_name}' khớp nhiều mã môn "
+                    f"({', '.join(rel.candidate_codes)}); bỏ qua ở chế độ không tương tác."
+                )
+
+        if chosen_code is not None:
+            entry = catalog[chosen_code]
+            ex_name = ex_item.raw_name.strip()
+            if rules.output_example.auto_update_courses_aliases and all(
+                normalize_match_key(a) != normalize_match_key(ex_name) for a in entry.aliases
+            ):
+                entry.aliases.append(ex_name)
+                catalog_dirty = True
+            if entry.output_alias is None and ex_name:
+                entry.output_alias = ex_name
+                catalog_dirty = True
+            if ex_item.credits is not None:
+                if entry.credits is None:
+                    entry.credits = ex_item.credits
+                    catalog_dirty = True
+                    print(
+                        f"  [Đã khớp] {chosen_code} <- '{ex_name}' "
+                        f"(ĐVHT={_format_credits_label(entry.credits)}, output_alias='{entry.output_alias}')"
+                    )
+                elif entry.credits != ex_item.credits:
+                    conflicts.append(
+                        CreditConflict(
+                            course_code=chosen_code,
+                            example_name=ex_name,
+                            example_credits=ex_item.credits,
+                            catalog_credits=entry.credits,
+                        )
+                    )
+                else:
+                    print(f"  [Đã khớp] {chosen_code} <- '{ex_name}' (output_alias='{entry.output_alias}')")
+
+    if catalog_dirty and catalog_path.parent.exists():
+        save_courses_catalog(catalog_path, catalog)
+
     if conflicts:
         print(f"Phát hiện {len(conflicts)} môn lệch ĐVHT so với courses.toml:")
         for c in conflicts:
             print(f"  * {c.course_code}: mẫu={c.example_credits}, catalog={c.catalog_credits}")
-        if catalog_path.exists() and gum_confirm("Cập nhật các giá trị ĐVHT từ file mẫu vào courses.toml?"):
+        should_update_conflicts = auto_yes or (
+            catalog_path.exists()
+            and is_tty
+            and gum_confirm("Cập nhật các giá trị ĐVHT từ file mẫu vào courses.toml?", root_dir=base_dir)
+        )
+        if catalog_path.exists() and should_update_conflicts:
             for c in conflicts:
                 catalog[c.course_code].credits = c.example_credits
             save_courses_catalog(catalog_path, catalog)
             print("Đã cập nhật config/courses.toml.")
+
+    # Interactive prompt for any class numeric course still missing credits (e.g. MILI01 not in example).
+    still_missing = [
+        code
+        for code, _ in class_courses
+        if code in catalog and catalog[code].score_type == "numeric" and catalog[code].credits is None
+    ]
+    if still_missing:
+        if is_tty:
+            _prompt_missing_credits_interactive(base_dir, catalog_path, class_key, still_missing, catalog)
+        else:
+            print(
+                f"  [Lưu ý] Các môn sau chưa có Số ĐVHT (không có trong file mẫu): {', '.join(still_missing)}. "
+                f"Dùng 'gradeflow courses {class_key} --course <MÃ> --credits <ĐVHT>' hoặc mục 6. Cấu hình môn học."
+            )
     return 0
 
 
@@ -376,6 +632,27 @@ def handle_export(
             roster_rows = _load_optional_roster(base_dir / rules.paths.input_dir / class_key)
             roster_ids = {row.student_id for row in roster_rows}
 
+        if sys.stdin.isatty():
+            db_courses_map = list_courses(conn)
+            missing_export_codes: list[str] = []
+            for code in [*class_cfg.hk1, *class_cfg.hk2]:
+                entry = catalog.get(code)
+                if entry is not None and entry.score_type == "pass_fail":
+                    continue
+                if code in class_cfg.credit_overrides and class_cfg.credit_overrides[code] > 0:
+                    continue
+                if entry is not None and entry.credits is not None and entry.credits > 0:
+                    continue
+                if code in db_courses_map and db_courses_map[code]["credits"] is not None:
+                    continue
+                if code in catalog or code in db_courses_map:
+                    missing_export_codes.append(code)
+            if missing_export_codes:
+                _prompt_missing_credits_interactive(
+                    base_dir, catalog_path, class_key, missing_export_codes, catalog
+                )
+                catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
+
         report = calculate_class_report(
             conn,
             class_cfg,
@@ -413,6 +690,7 @@ def handle_all(
     class_key: str,
     mode_override: str | None = None,
     root_dir: Path | None = None,
+    auto_yes: bool = False,
 ) -> int:
     """Run the full end-to-end workflow from a clean SQLite DB rebuilt from input/."""
     base_dir = root_dir if root_dir is not None else Path.cwd()
@@ -431,7 +709,7 @@ def handle_all(
     # Missing output_example/ is optional in the end-to-end workflow.
     example_dir = base_dir / rules.paths.input_dir / class_key / rules.output_example.subdir_name
     if example_dir.is_dir():
-        handle_extract_example(class_key=class_key, root_dir=root_dir)
+        handle_extract_example(class_key=class_key, root_dir=root_dir, auto_yes=auto_yes)
     handle_check(class_key=class_key, root_dir=root_dir, prompt_override=False)
     handle_export(class_key=class_key, mode_override=mode_override, root_dir=root_dir)
     return 0
@@ -518,21 +796,38 @@ def _load_class_courses_union(root_dir: Path, rules, class_key: str) -> list[tup
     return result
 
 
+def _print_course_updated(updated: CourseEntry, default_threshold: float) -> None:
+    print(
+        cli_messages.COURSES_UPDATED.format(
+            code=updated.course_code,
+            score_type_label=cli_messages.COURSES_SCORE_TYPE_LABELS[updated.score_type],
+            credits_label=_format_credits_label(updated.credits),
+            threshold_label=_format_threshold_label(updated.pass_threshold, default_threshold),
+            output_alias_label=_format_output_alias_label(updated.output_alias, updated.display_name),
+        )
+    )
+
+
 def handle_courses(
     *,
     class_key: str,
     course_code: str | None = None,
     score_type: str | None = None,
     pass_threshold_raw: str | None = None,
+    credits_raw: str | None = None,
+    output_alias_raw: str | None = None,
     root_dir: Path | None = None,
 ) -> int:
-    """Configure shared per-course score_type and pass_threshold (interactive or non-interactive)."""
+    """Configure shared per-course score_type, pass_threshold, credits, and output_alias."""
     base_dir = root_dir if root_dir is not None else Path.cwd()
     rules = load_rules_config(base_dir / "config" / "rules.toml")
     catalog_path = base_dir / rules.paths.courses_catalog
     default_threshold = rules.gpa.pass_threshold
 
-    if course_code is not None or score_type is not None or pass_threshold_raw is not None:
+    if any(
+        val is not None
+        for val in (course_code, score_type, pass_threshold_raw, credits_raw, output_alias_raw)
+    ):
         if not course_code:
             print(cli_messages.ARG_REQUIRED_ERROR.format(missing="--course"), file=sys.stderr)
             return 2
@@ -546,21 +841,35 @@ def handle_courses(
                     file=sys.stderr,
                 )
                 return 2
+        update_credits = credits_raw is not None
+        credits_val: float | None = None
+        if credits_raw is not None:
+            ok_cr, credits_val = _parse_credits_arg(credits_raw)
+            if not ok_cr:
+                print(
+                    cli_messages.COURSES_CREDITS_INVALID.format(value=credits_raw),
+                    file=sys.stderr,
+                )
+                return 2
+        update_output_alias = output_alias_raw is not None
+        alias_val: str | None = None
+        if output_alias_raw is not None:
+            cleaned_alias = output_alias_raw.strip()
+            alias_val = None if (not cleaned_alias or cleaned_alias.lower() == "default") else cleaned_alias
+
         updated = update_course_settings(
             catalog_path,
             course_code,
             score_type=score_type,
             pass_threshold=threshold_val,
             update_threshold=update_threshold,
+            credits=credits_val,
+            update_credits=update_credits,
+            output_alias=alias_val,
+            update_output_alias=update_output_alias,
             fallback_name=course_code,
         )
-        print(
-            cli_messages.COURSES_UPDATED.format(
-                code=updated.course_code,
-                score_type_label=cli_messages.COURSES_SCORE_TYPE_LABELS[updated.score_type],
-                threshold_label=_format_threshold_label(updated.pass_threshold, default_threshold),
-            )
-        )
+        _print_course_updated(updated, default_threshold)
         return 0
 
     class_courses = _load_class_courses_union(base_dir, rules, class_key)
@@ -577,9 +886,15 @@ def handle_courses(
             entry = catalog.get(code)
             cur_type = entry.score_type if entry else "numeric"
             cur_thr = entry.pass_threshold if entry else None
+            cur_cr = entry.credits if entry else None
+            cur_alias = entry.output_alias if entry else None
+            shown_name = cur_alias or display_name
             short_type = "numeric (tính TBC)" if cur_type == "numeric" else "pass_fail (Đ/KĐ)"
             thr_str = _format_threshold_label(cur_thr, default_threshold)
-            list_items.append(f"{code}\t{display_name} | {short_type} | Đạt >= {thr_str}")
+            cr_str = _format_credits_label(cur_cr)
+            list_items.append(
+                f"{code}\t{shown_name} | {short_type} | ĐVHT: {cr_str} | Đạt >= {thr_str}"
+            )
         list_items.append(cli_messages.COURSES_BACK_TO_MAIN)
 
         try:
@@ -602,12 +917,18 @@ def handle_courses(
             entry = catalog.get(picked_code)
             cur_type = entry.score_type if entry else "numeric"
             cur_thr = entry.pass_threshold if entry else None
+            cur_cr = entry.credits if entry else None
+            cur_alias = entry.output_alias if entry else None
             cur_type_label = cli_messages.COURSES_SCORE_TYPE_LABELS[cur_type]
             cur_thr_label = _format_threshold_label(cur_thr, default_threshold)
+            cur_cr_label = _format_credits_label(cur_cr)
+            cur_alias_label = _format_output_alias_label(cur_alias, picked_name)
 
             detail_items = [
                 cli_messages.COURSES_OPT_SCORE_TYPE_FMT.format(label=cur_type_label),
                 cli_messages.COURSES_OPT_THRESHOLD_FMT.format(label=cur_thr_label),
+                cli_messages.COURSES_OPT_CREDITS_FMT.format(label=cur_cr_label),
+                cli_messages.COURSES_OPT_OUTPUT_ALIAS_FMT.format(label=cur_alias_label),
                 cli_messages.COURSES_BACK_TO_LIST,
             ]
             try:
@@ -657,15 +978,7 @@ def handle_courses(
                         score_type=new_type,
                         fallback_name=picked_name,
                     )
-                    print(
-                        cli_messages.COURSES_UPDATED.format(
-                            code=updated.course_code,
-                            score_type_label=cli_messages.COURSES_SCORE_TYPE_LABELS[updated.score_type],
-                            threshold_label=_format_threshold_label(
-                                updated.pass_threshold, default_threshold
-                            ),
-                        )
-                    )
+                    _print_course_updated(updated, default_threshold)
             elif opt_key == "pass_threshold":
                 placeholder = f"{cur_thr:.1f}" if cur_thr is not None else ""
                 try:
@@ -687,15 +1000,49 @@ def handle_courses(
                     update_threshold=True,
                     fallback_name=picked_name,
                 )
-                print(
-                    cli_messages.COURSES_UPDATED.format(
-                        code=updated.course_code,
-                        score_type_label=cli_messages.COURSES_SCORE_TYPE_LABELS[updated.score_type],
-                        threshold_label=_format_threshold_label(
-                            updated.pass_threshold, default_threshold
-                        ),
+                _print_course_updated(updated, default_threshold)
+            elif opt_key == "credits":
+                placeholder = _format_credits_label(cur_cr) if cur_cr is not None else "2"
+                try:
+                    raw_cr = gum_input(
+                        cli_messages.COURSES_CREDITS_PROMPT,
+                        placeholder=placeholder,
+                        root_dir=base_dir,
                     )
+                except UserCancelledError:
+                    continue
+                ok_cr, parsed_cr = _parse_credits_arg(raw_cr)
+                if not ok_cr:
+                    print(cli_messages.COURSES_CREDITS_INVALID.format(value=raw_cr), file=sys.stderr)
+                    continue
+                updated = update_course_settings(
+                    catalog_path,
+                    picked_code,
+                    credits=parsed_cr,
+                    update_credits=True,
+                    fallback_name=picked_name,
                 )
+                _print_course_updated(updated, default_threshold)
+            elif opt_key == "output_alias":
+                placeholder = cur_alias or picked_name
+                try:
+                    raw_alias = gum_input(
+                        cli_messages.COURSES_OUTPUT_ALIAS_PROMPT,
+                        placeholder=placeholder,
+                        root_dir=base_dir,
+                    )
+                except UserCancelledError:
+                    continue
+                cleaned_alias = raw_alias.strip()
+                new_alias = None if (not cleaned_alias or cleaned_alias.lower() == "default") else cleaned_alias
+                updated = update_course_settings(
+                    catalog_path,
+                    picked_code,
+                    output_alias=new_alias,
+                    update_output_alias=True,
+                    fallback_name=picked_name,
+                )
+                _print_course_updated(updated, default_threshold)
 
 
 def _run_policy_submenu(root_dir: Path, current_policy: str) -> None:
@@ -826,11 +1173,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command is None:
             return _run_interactive_menu(Path.cwd())
         if args.command == "all":
-            return handle_all(class_key=args.class_key, mode_override=args.mode)
+            return handle_all(
+                class_key=args.class_key,
+                mode_override=args.mode,
+                auto_yes=bool(getattr(args, "yes", False)),
+            )
         if args.command == "import":
             return handle_import(class_key=args.class_key)
         if args.command == "extract-example":
-            return handle_extract_example(class_key=args.class_key)
+            return handle_extract_example(
+                class_key=args.class_key,
+                auto_yes=bool(getattr(args, "yes", False)),
+            )
         if args.command == "check":
             return handle_check(class_key=args.class_key)
         if args.command == "export":
@@ -842,6 +1196,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 course_code=args.course,
                 score_type=args.score_type,
                 pass_threshold_raw=args.pass_threshold,
+                credits_raw=args.credits,
+                output_alias_raw=args.output_alias,
             )
     except UserCancelledError as exc:
         print(str(exc))

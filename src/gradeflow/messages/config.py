@@ -23,6 +23,10 @@ INVALID_PASS_THRESHOLD = (
     "Giá trị pass_threshold không hợp lệ ('{value}') cho môn '{course_code}' trong {path}. "
     "Chỉ chấp nhận số trong khoảng từ 0 đến 10."
 )
+INVALID_CREDITS = (
+    "Giá trị Số ĐVHT (credits) không hợp lệ ('{value}') cho môn '{course_code}' trong {path}. "
+    "Chỉ chấp nhận số dương lớn hơn 0."
+)
 COURSE_NOT_FOUND_IN_CATALOG = (
     "Không tìm thấy mã môn '{course_code}' trong {path}."
 )

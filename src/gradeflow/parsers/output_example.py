@@ -150,12 +150,75 @@ def extract_example_credits(
         workbook.close()
 
 
-def match_course_code(raw_name: str, catalog: dict[str, CourseEntry]) -> list[str]:
-    """Find matching course codes in courses.toml using normalized Vietnamese text.
+@dataclass(frozen=True)
+class CreditAutoFill:
+    """Exact Tier-1 match ready to auto-fill missing credits or output_alias."""
+
+    course_code: str
+    example_name: str
+    example_credits: float | None
+
+
+@dataclass(frozen=True)
+class RelativeMatchCandidate:
+    """Tier-2 relative or ambiguous match requiring explicit user confirmation."""
+
+    example_entry: ExampleCourseCredit
+    candidate_codes: list[str]
+    reason: str  # 'relative' | 'ambiguous'
+
+
+@dataclass(frozen=True)
+class ExampleMatchPlan:
+    """Structured matching result separating Tier-1 auto-fills, conflicts, and Tier-2 prompts."""
+
+    auto_fills: list[CreditAutoFill]
+    conflicts: list[CreditConflict]
+    relative_matches: list[RelativeMatchCandidate]
+    unmatched_examples: list[ExampleCourseCredit]
+
+
+_LEVEL_TOKENS = frozenset({"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "i", "ii", "iii", "iv", "v", "vi"})
+
+
+def _tokenize_words(norm_text: str) -> list[str]:
+    """Split normalized ASCII text into alphanumeric word tokens."""
+    return re.findall(r"[a-z0-9]+", norm_text)
+
+
+def _extract_level_tokens(tokens: list[str]) -> set[str]:
+    """Extract course numbering / Roman numeral tokens (1, 2, i, ii, ...) to prevent cross-level mismatches."""
+    return {tok for tok in tokens if tok in _LEVEL_TOKENS}
+
+
+def _is_contiguous_subseq(shorter: list[str], longer: list[str]) -> bool:
+    """Return True if shorter appears as a contiguous token slice inside longer."""
+    n = len(shorter)
+    if n == 0 or n > len(longer):
+        return False
+    return any(longer[i : i + n] == shorter for i in range(len(longer) - n + 1))
+
+
+def _candidate_names_for_entry(entry: CourseEntry) -> list[str]:
+    """Return all known names for Tier-1 exact matching: input official_name, output_alias, display_name, aliases."""
+    names = [entry.official_name, entry.display_name, *entry.aliases]
+    if entry.output_alias:
+        names.append(entry.output_alias)
+    return [name for name in names if name and name.strip()]
+
+
+def match_course_code(
+    raw_name: str,
+    catalog: dict[str, CourseEntry],
+    *,
+    scope_codes: set[str] | None = None,
+) -> list[str]:
+    """Tier-1 exact match in courses.toml using normalized input name, output_alias, or aliases.
 
     Input:
         raw_name: Course header text extracted from output_example.
         catalog: Dictionary of course_code -> CourseEntry.
+        scope_codes: Optional set of course_codes belonging to the active class (prioritized first).
     Output:
         List of matching course codes (empty if unmatched, >1 if ambiguous).
     """
@@ -164,10 +227,153 @@ def match_course_code(raw_name: str, catalog: dict[str, CourseEntry]) -> list[st
         return []
     matches: list[str] = []
     for course_code, entry in catalog.items():
-        candidate_names = [entry.official_name, entry.display_name, *entry.aliases]
-        if any(normalize_match_key(name) == target_key for name in candidate_names):
+        if any(normalize_match_key(name) == target_key for name in _candidate_names_for_entry(entry)):
             matches.append(course_code)
+    if scope_codes and len(matches) > 1:
+        scoped = [c for c in matches if c in scope_codes]
+        if scoped:
+            return scoped
     return matches
+
+
+def match_course_code_relative(
+    raw_name: str,
+    catalog: dict[str, CourseEntry],
+    *,
+    scope_codes: set[str] | None = None,
+) -> list[str]:
+    """Tier-2 word-boundary prefix/containment fallback matching with number/Roman mismatch guard.
+
+    Example: 'Triết học' matches 'TRIẾT HỌC MÁC - LÊ NIN', while 'Ngoại ngữ 1' NEVER matches 'NGOẠI NGỮ 2'.
+    """
+    target_key = normalize_match_key(raw_name)
+    ex_tokens = _tokenize_words(target_key)
+    if not ex_tokens or (len(ex_tokens) == 1 and len(ex_tokens[0]) < 4):
+        return []
+    ex_levels = _extract_level_tokens(ex_tokens)
+
+    target_codes = [c for c in catalog if scope_codes is None or c in scope_codes]
+    matches: list[str] = []
+    for code in target_codes:
+        entry = catalog[code]
+        matched_this = False
+        for name in _candidate_names_for_entry(entry):
+            cand_norm = normalize_match_key(name)
+            cand_tokens = _tokenize_words(cand_norm)
+            if not cand_tokens:
+                continue
+            cand_levels = _extract_level_tokens(cand_tokens)
+            # Block conflicting numbers/Roman numerals (e.g. 'ngoai ngu 1' vs 'ngoai ngu 2').
+            if ex_levels and cand_levels and ex_levels != cand_levels:
+                continue
+            if ex_tokens == cand_tokens:
+                matched_this = True
+                break
+            shorter, longer = (
+                (ex_tokens, cand_tokens) if len(ex_tokens) <= len(cand_tokens) else (cand_tokens, ex_tokens)
+            )
+            if len(shorter) >= 2 and _is_contiguous_subseq(shorter, longer):
+                matched_this = True
+                break
+            if len(shorter) == 1 and len(shorter[0]) >= 5 and longer[0] == shorter[0]:
+                matched_this = True
+                break
+        if matched_this:
+            matches.append(code)
+    return matches
+
+
+def plan_example_credit_updates(
+    example_entries: list[ExampleCourseCredit],
+    catalog: dict[str, CourseEntry],
+    *,
+    class_course_codes: set[str] | None = None,
+) -> ExampleMatchPlan:
+    """Classify output_example rows into Tier-1 auto-fills, credit conflicts, and Tier-2 prompts."""
+    auto_fills: list[CreditAutoFill] = []
+    conflicts: list[CreditConflict] = []
+    relative_matches: list[RelativeMatchCandidate] = []
+    unmatched_examples: list[ExampleCourseCredit] = []
+
+    matched_catalog_codes: set[str] = set()
+    pending_tier2: list[ExampleCourseCredit] = []
+
+    # Pass 1: Tier-1 exact matches (input official_name / output_alias / aliases).
+    for item in example_entries:
+        exact = match_course_code(item.raw_name, catalog, scope_codes=class_course_codes)
+        if len(exact) == 1:
+            code = exact[0]
+            matched_catalog_codes.add(code)
+            entry = catalog[code]
+            if item.credits is not None:
+                if entry.credits is None:
+                    auto_fills.append(
+                        CreditAutoFill(
+                            course_code=code,
+                            example_name=item.raw_name,
+                            example_credits=item.credits,
+                        )
+                    )
+                elif entry.credits != item.credits:
+                    conflicts.append(
+                        CreditConflict(
+                            course_code=code,
+                            example_name=item.raw_name,
+                            example_credits=item.credits,
+                            catalog_credits=entry.credits,
+                        )
+                    )
+                elif (
+                    entry.output_alias is None
+                    and item.raw_name.strip() != entry.official_name.strip()
+                ):
+                    auto_fills.append(
+                        CreditAutoFill(
+                            course_code=code,
+                            example_name=item.raw_name,
+                            example_credits=None,
+                        )
+                    )
+        elif len(exact) > 1:
+            relative_matches.append(
+                RelativeMatchCandidate(
+                    example_entry=item,
+                    candidate_codes=exact,
+                    reason="ambiguous",
+                )
+            )
+        else:
+            pending_tier2.append(item)
+
+    # Pass 2: Tier-2 relative matches only against remaining unmatched courses (prioritizing active class).
+    remaining_scope = (
+        {c for c in class_course_codes if c in catalog and c not in matched_catalog_codes}
+        if class_course_codes is not None
+        else {c for c in catalog if c not in matched_catalog_codes}
+    )
+    for item in pending_tier2:
+        rel = match_course_code_relative(item.raw_name, catalog, scope_codes=remaining_scope)
+        if not rel and class_course_codes is not None:
+            # Also check unmatched catalog courses outside the class only if needed? No —
+            # stay focused on the active class to avoid prompting unrelated classes' courses.
+            pass
+        if rel:
+            relative_matches.append(
+                RelativeMatchCandidate(
+                    example_entry=item,
+                    candidate_codes=rel,
+                    reason="relative",
+                )
+            )
+        elif item.credits is not None:
+            unmatched_examples.append(item)
+
+    return ExampleMatchPlan(
+        auto_fills=auto_fills,
+        conflicts=conflicts,
+        relative_matches=relative_matches,
+        unmatched_examples=unmatched_examples,
+    )
 
 
 def detect_credit_conflicts(

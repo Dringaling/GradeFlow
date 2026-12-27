@@ -208,7 +208,11 @@ def calculate_class_report(
     default_threshold = Decimal(str(gpa_cfg.pass_threshold))
     for code in all_courses:
         if code in catalog:
-            course_labels[code] = catalog[code].display_name
+            course_labels[code] = (
+                catalog[code].output_alias
+                or catalog[code].display_name
+                or catalog[code].official_name
+            )
             course_types[code] = catalog[code].score_type
             course_thresholds[code] = (
                 Decimal(str(catalog[code].pass_threshold))

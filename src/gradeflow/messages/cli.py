@@ -184,6 +184,8 @@ COURSES_BACK_TO_LIST = "back\t← Quay lại danh sách môn học"
 COURSES_BACK_TO_DETAIL = "back\t← Quay lại menu môn học"
 COURSES_OPT_SCORE_TYPE_FMT = "score_type\tChuyển đổi loại điểm (Hiện tại: {label})"
 COURSES_OPT_THRESHOLD_FMT = "pass_threshold\tCài đặt mức điểm coi là Đạt (Hiện tại: {label})"
+COURSES_OPT_CREDITS_FMT = "credits\tCài đặt Số ĐVHT (tín chỉ) (Hiện tại: {label})"
+COURSES_OPT_OUTPUT_ALIAS_FMT = "output_alias\tSửa tên môn trên báo cáo đầu ra (Hiện tại: {label})"
 COURSES_SCORE_TYPE_LABELS = {
     "numeric": "numeric — Điểm số (CÓ tính vào điểm tổng kết TBC)",
     "pass_fail": "pass_fail — Đạt/Không đạt (KHÔNG tính vào điểm tổng kết TBC)",
@@ -228,11 +230,44 @@ COURSES_DETAIL_PREVIEWS = {
         "Ví dụ:\n"
         "  Đặt ngưỡng 5.0 cho mônA (MONA): sinh_viên_A (MSV_A) được 4.8 -> KĐ."
     ),
+    "credits": (
+        "Cài đặt Số ĐVHT (tín chỉ)\n\n"
+        "Mục đích:\n"
+        "  Đặt Số ĐVHT (tín chỉ) cho môn học dùng chung trong config/courses.toml\n"
+        "  để tính điểm TBC khi môn chưa có trong file output_example.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi môn mới nạp báo thiếu ĐVHT hoặc cần sửa lại số tín chỉ của môn.\n\n"
+        "Ví dụ:\n"
+        "  mônA (MONA) chưa có trong file mẫu -> nhập 2 hoặc 2.5 để tính TBC."
+    ),
+    "output_alias": (
+        "Sửa tên môn trên báo cáo đầu ra\n\n"
+        "Mục đích:\n"
+        "  Đặt tên ngắn gọn hơn (output_alias) để hiển thị trên tiêu đề cột báo cáo\n"
+        "  Excel đầu ra và tự khớp chính xác với file output_example ở những lần sau.\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi tên gốc trong file điểm input quá dài và bạn muốn báo cáo gọn đẹp hơn.\n\n"
+        "Ví dụ:\n"
+        "  mônA (MONA) có tên gốc 'TRIẾT HỌC MÁC - LÊ NIN' -> đặt 'Triết học I'\n"
+        "  để cột bảng điểm xuất ra gọn gàng và dễ đọc hơn."
+    ),
     "back": "Quay lại danh sách môn học (tương đương nhấn phím Esc).",
 }
 COURSES_NO_COURSES_FOUND = "Chưa tìm thấy môn học nào cho lớp '{class_key}'."
 COURSES_THRESHOLD_PROMPT = "Ngưỡng Đạt 0-10 (trống = mặc định {default}): "
 COURSES_THRESHOLD_INVALID = "Giá trị ngưỡng Đạt không hợp lệ ('{value}'). Chỉ nhập số từ 0 đến 10 hoặc 'default'."
-COURSES_UPDATED = "[Cấu hình môn] Đã lưu {code}: loại={score_type_label}, ngưỡng Đạt={threshold_label}."
+COURSES_CREDITS_PROMPT = "Nhập Số ĐVHT (> 0, vd 2 hoặc 2.5): "
+COURSES_CREDITS_INVALID = "Giá trị Số ĐVHT không hợp lệ ('{value}'). Chỉ nhập số dương lớn hơn 0."
+COURSES_CREDITS_UNSET_LABEL = "chưa đặt"
+COURSES_OUTPUT_ALIAS_PROMPT = "Tên môn trên báo cáo đầu ra (trống = theo tên input): "
+COURSES_OUTPUT_ALIAS_DEFAULT_LABEL = "{name} (mặc định)"
+COURSES_UPDATED = (
+    "[Cấu hình môn] Đã lưu {code}: loại={score_type_label}, "
+    "ĐVHT={credits_label}, ngưỡng Đạt={threshold_label}, tên đầu ra={output_alias_label}."
+)
 COURSES_THRESHOLD_DEFAULT_LABEL = "{value} (mặc định)"
 COURSES_THRESHOLD_CUSTOM_LABEL = "{value} (riêng môn)"
+EXAMPLE_RELATIVE_MATCH_CONFIRM = (
+    "Môn học mã {code} có tên trong input là '{input_name}' nhưng chỉ tìm thấy "
+    "'{example_name}' tương đối khớp. Khớp mã môn với cả hai tên gọi môn học này?"
+)

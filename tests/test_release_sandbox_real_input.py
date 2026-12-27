@@ -7,8 +7,8 @@ from pathlib import Path
 from openpyxl import load_workbook
 import pytest
 
-from gradeflow.cli import handle_check, handle_export, handle_extract_example, handle_import
-from gradeflow.config import load_courses_catalog, save_courses_catalog
+from gradeflow.cli import handle_check, handle_courses, handle_export, handle_extract_example, handle_import
+from gradeflow.config import load_courses_catalog
 from gradeflow.errors import ExportError
 from tests.sandbox_helpers import clean_install_sandbox, discover_real_input_classes
 
@@ -117,23 +117,35 @@ def test_clean_install_sandbox_runs_on_available_real_inputs() -> None:
 
             example_dir = sb / "input" / class_key / "output_example"
             if example_dir.is_dir() and any(example_dir.glob("*.xlsx")):
-                assert handle_extract_example(class_key=class_key, root_dir=sb) == 0
+                assert handle_extract_example(class_key=class_key, root_dir=sb, auto_yes=True) == 0
 
             assert handle_check(class_key=class_key, root_dir=sb, prompt_override=False) == 0
 
-            # Ensure export works end-to-end; if a course lacks credits in clean install before Module 020,
-            # fill temporary sandbox credits only inside the isolated sandbox to verify export integrity.
-            catalog_path = sb / "config" / "courses.toml"
-            try:
-                out_values = handle_export(class_key=class_key, mode_override="values", root_dir=sb)
-            except ExportError:
-                catalog = load_courses_catalog(catalog_path)
-                for entry in catalog.values():
-                    if entry.score_type == "numeric" and (entry.credits is None or entry.credits <= 0):
-                        entry.credits = 2.0
-                save_courses_catalog(catalog_path, catalog)
-                out_values = handle_export(class_key=class_key, mode_override="values", root_dir=sb)
+            catalog = load_courses_catalog(sb / "config" / "courses.toml")
+            if "LANG01" in catalog:
+                assert catalog["LANG01"].credits == 3.0
+                assert catalog["LANG01"].output_alias == "Ngoại ngữ 1"
+            if "PHYL00" in catalog and example_dir.is_dir():
+                assert catalog["PHYL00"].credits == 3.0
+                assert catalog["PHYL00"].output_alias == "Triết học"
 
+            missing_credit_codes = [
+                code
+                for code, entry in catalog.items()
+                if entry.score_type == "numeric" and (entry.credits is None or entry.credits <= 0)
+            ]
+            if missing_credit_codes:
+                with pytest.raises(ExportError):
+                    handle_export(class_key=class_key, mode_override="values", root_dir=sb)
+                for code in missing_credit_codes:
+                    assert handle_courses(
+                        class_key=class_key,
+                        course_code=code,
+                        credits_raw="2",
+                        root_dir=sb,
+                    ) == 0
+
+            out_values = handle_export(class_key=class_key, mode_override="values", root_dir=sb)
             out_formula = handle_export(class_key=class_key, mode_override="formula", root_dir=sb)
 
             for mode, out_path in (("values", out_values), ("formula", out_formula)):

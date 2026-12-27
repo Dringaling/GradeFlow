@@ -7,7 +7,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import sqlite3
 
-from gradeflow.config import CourseEntry, load_courses_catalog, save_courses_catalog
+from gradeflow.config import (
+    CourseEntry,
+    load_class_config,
+    load_courses_catalog,
+    save_class_config,
+    save_courses_catalog,
+)
 from gradeflow.db import (
     deactivate_exam_record,
     get_active_exam_records,
@@ -114,50 +120,214 @@ class ImportSummary:
 ConflictResolver = Callable[[list[ConflictItem]], dict[str, str] | None]
 
 
+def _entry_matches_norm_name(entry: CourseEntry, target_norm: str) -> bool:
+    """Return True if any known name of CourseEntry normalizes to target_norm."""
+    candidates = [entry.official_name, entry.display_name, *entry.aliases]
+    if entry.output_alias:
+        candidates.append(entry.output_alias)
+    return any(normalize_match_key(name) == target_norm for name in candidates if name)
+
+
+def _merge_aliases(existing: list[str], extra: list[str]) -> list[str]:
+    """Append extra aliases without normalized duplicates."""
+    result = list(existing)
+    seen = {normalize_match_key(a) for a in result if a}
+    for name in extra:
+        norm = normalize_match_key(name)
+        if name and norm and norm not in seen:
+            result.append(name)
+            seen.add(norm)
+    return result
+
+
 def sync_courses_catalog_from_sheets(
     catalog_path: Path,
     parsed_sheets: list[ParsedScoreSheet],
+    *,
+    classes_dir: Path | None = None,
 ) -> tuple[dict[str, CourseEntry], list[str]]:
     """Sync course codes and official names from authoritative input sheets into courses.toml.
+
+    Input files are the single source of truth for course codes: when a real input code
+    matches the normalized name of an older/stale code in courses.toml (not present in the
+    current input batch), the stale code is merged and replaced by the real input code.
+    Also promotes matching unmapped placeholder columns in config/classes/*.toml when
+    classes_dir is provided.
 
     Input:
         catalog_path: Path to config/courses.toml.
         parsed_sheets: Parsed score sheets whose course_code and official_name are authoritative.
+        classes_dir: Optional path to config/classes/ for updating renamed codes/placeholders.
     Output:
         Tuple of (updated_catalog_dict, list_of_vietnamese_change_messages).
     """
     catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
     changes: list[str] = []
+    incoming_codes = {
+        sheet.course_code.strip()
+        for sheet in parsed_sheets
+        if sheet.course_code.strip()
+    }
+    renamed_codes: dict[str, str] = {}
+    incoming_by_norm_name: dict[str, str] = {}
 
     for sheet in parsed_sheets:
         code = sheet.course_code.strip()
         sheet_name = sheet.official_name.strip()
         if not code or not sheet_name:
             continue
+        sheet_norm = normalize_match_key(sheet_name)
+        if sheet_norm:
+            incoming_by_norm_name[sheet_norm] = code
+
+        # Find any stale catalog entry with the same normalized name under a different code.
+        stale_codes = [
+            old_code
+            for old_code, old_entry in list(catalog.items())
+            if old_code != code
+            and old_code not in incoming_codes
+            and sheet_norm
+            and _entry_matches_norm_name(old_entry, sheet_norm)
+        ]
 
         if code not in catalog:
-            catalog[code] = CourseEntry(
-                course_code=code,
-                official_name=sheet_name,
-                display_name=sheet_name,
-                aliases=[sheet_name],
-                credits=None,
-                score_type=sheet.score_type,
-                is_gpa_counted=(sheet.score_type == "numeric"),
-            )
-            changes.append(f"Đã thêm môn mới '{code}' ({sheet_name}) vào courses.toml từ input.")
-            continue
+            if stale_codes:
+                primary_old = stale_codes[0]
+                old_entry = catalog.pop(primary_old)
+                merged_aliases = _merge_aliases(
+                    old_entry.aliases,
+                    [sheet_name, old_entry.official_name, old_entry.display_name],
+                )
+                catalog[code] = CourseEntry(
+                    course_code=code,
+                    official_name=sheet_name,
+                    display_name=sheet_name,
+                    aliases=merged_aliases,
+                    credits=old_entry.credits,
+                    score_type=old_entry.score_type,
+                    is_gpa_counted=old_entry.is_gpa_counted,
+                    pass_threshold=old_entry.pass_threshold,
+                    output_alias=old_entry.output_alias,
+                )
+                renamed_codes[primary_old] = code
+                changes.append(
+                    f"Đã thay thế mã cũ '{primary_old}' bằng mã chuẩn từ input '{code}' ({sheet_name})."
+                )
+                stale_codes = stale_codes[1:]
+            else:
+                catalog[code] = CourseEntry(
+                    course_code=code,
+                    official_name=sheet_name,
+                    display_name=sheet_name,
+                    aliases=[sheet_name],
+                    credits=None,
+                    score_type=sheet.score_type,
+                    is_gpa_counted=(sheet.score_type == "numeric"),
+                    output_alias=None,
+                )
+                changes.append(f"Đã thêm môn mới '{code}' ({sheet_name}) vào courses.toml từ input.")
+        else:
+            entry = catalog[code]
+            if normalize_match_key(entry.official_name) != sheet_norm:
+                old_name = entry.official_name
+                entry.official_name = sheet_name
+                entry.display_name = sheet_name
+                entry.aliases = _merge_aliases(entry.aliases, [sheet_name])
+                changes.append(
+                    f"Đã cập nhật tên môn '{code}' theo input: '{old_name}' -> '{sheet_name}'."
+                )
 
-        entry = catalog[code]
-        if normalize_match_key(entry.official_name) != normalize_match_key(sheet_name):
-            old_name = entry.official_name
-            entry.official_name = sheet_name
-            entry.display_name = sheet_name
-            if all(normalize_match_key(a) != normalize_match_key(sheet_name) for a in entry.aliases):
-                entry.aliases.append(sheet_name)
-            changes.append(
-                f"Đã cập nhật tên môn '{code}' theo input: '{old_name}' -> '{sheet_name}'."
+        # Merge and remove any remaining duplicate stale entries for the same course name.
+        target_entry = catalog[code]
+        for extra_old in stale_codes:
+            old_entry = catalog.pop(extra_old, None)
+            if old_entry is None:
+                continue
+            if target_entry.credits is None and old_entry.credits is not None:
+                target_entry.credits = old_entry.credits
+            if target_entry.output_alias is None and old_entry.output_alias is not None:
+                target_entry.output_alias = old_entry.output_alias
+            if target_entry.pass_threshold is None and old_entry.pass_threshold is not None:
+                target_entry.pass_threshold = old_entry.pass_threshold
+            target_entry.aliases = _merge_aliases(
+                target_entry.aliases,
+                [old_entry.official_name, old_entry.display_name, *old_entry.aliases],
             )
+            renamed_codes[extra_old] = code
+            changes.append(
+                f"Đã gộp và xóa mã trùng tên cũ '{extra_old}' vào mã chuẩn '{code}'."
+            )
+
+    # Also register any known output_alias of incoming codes for placeholder promotion.
+    for code in incoming_codes:
+        entry = catalog.get(code)
+        if entry and entry.output_alias:
+            norm_alias = normalize_match_key(entry.output_alias)
+            if norm_alias:
+                incoming_by_norm_name.setdefault(norm_alias, code)
+
+    # Sync renamed codes and unmapped output_alias placeholders inside config/classes/*.toml.
+    if classes_dir is not None and classes_dir.is_dir():
+        for cls_path in sorted(classes_dir.glob("*.toml")):
+            if cls_path.name == "example.toml":
+                continue
+            try:
+                cls_cfg = load_class_config(cls_path)
+            except Exception:
+                continue
+
+            cls_modified = False
+
+            def _rewrite_group(items: list[str]) -> list[str]:
+                nonlocal cls_modified
+                new_items: list[str] = []
+                seen_items: set[str] = set()
+                for item in items:
+                    replacement = item
+                    if item in renamed_codes:
+                        replacement = renamed_codes[item]
+                        cls_modified = True
+                    elif item not in catalog:
+                        item_norm = normalize_match_key(item)
+                        matched_code = incoming_by_norm_name.get(item_norm)
+                        if matched_code and matched_code in catalog:
+                            replacement = matched_code
+                            cls_modified = True
+                            cat_entry = catalog[matched_code]
+                            if (
+                                cat_entry.output_alias is None
+                                and item.strip()
+                                and item.strip() != cat_entry.official_name.strip()
+                            ):
+                                cat_entry.output_alias = item.strip()
+                                cat_entry.aliases = _merge_aliases(cat_entry.aliases, [item.strip()])
+                                changes.append(
+                                    f"Đã gắn output_alias '{item.strip()}' cho mã '{matched_code}' từ cấu hình lớp {cls_cfg.class_key}."
+                                )
+                            if item in cls_cfg.credit_overrides:
+                                ov_credit = cls_cfg.credit_overrides.pop(item)
+                                if cat_entry.credits is None:
+                                    cat_entry.credits = ov_credit
+                                    changes.append(
+                                        f"Đã chuyển Số ĐVHT ({ov_credit}) từ cột mẫu '{item}' sang mã '{matched_code}'."
+                                    )
+                    if replacement not in seen_items:
+                        seen_items.add(replacement)
+                        new_items.append(replacement)
+                return new_items
+
+            cls_cfg.hk1 = _rewrite_group(cls_cfg.hk1)
+            cls_cfg.hk2 = _rewrite_group(cls_cfg.hk2)
+            cls_cfg.no_gpa = _rewrite_group(cls_cfg.no_gpa)
+
+            for old_c, new_c in renamed_codes.items():
+                if old_c in cls_cfg.credit_overrides:
+                    val = cls_cfg.credit_overrides.pop(old_c)
+                    cls_cfg.credit_overrides.setdefault(new_c, val)
+                    cls_modified = True
+
+            if cls_modified:
+                save_class_config(cls_path, cls_cfg)
 
     if changes:
         save_courses_catalog(catalog_path, catalog)
