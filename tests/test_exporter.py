@@ -54,8 +54,7 @@ def _sample_report(missing_credit: bool = False) -> ClassReport:
         hk2_header="TBC HK2",
         year_header="Cả năm",
         hk1=["C1"],
-        hk2=["C2"],
-        no_gpa=["PF1"],
+        hk2=["C2", "PF1"],
     )
     return ClassReport(
         class_config=class_cfg,
@@ -82,6 +81,7 @@ def _sample_report(missing_credit: bool = False) -> ClassReport:
             )
         ],
         anomalies=[],
+        course_types={"C1": "numeric", "C2": "numeric", "PF1": "pass_fail"},
     )
 
 

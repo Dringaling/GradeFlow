@@ -84,8 +84,7 @@ def test_history_column_final_scores_gpa_and_sorting(tmp_path: Path) -> None:
         class_cfg = ClassConfig(
             class_key="XNTHK3",
             hk1=["C1"],
-            hk2=["C2"],
-            no_gpa=["PF1"],
+            hk2=["C2", "PF1"],
         )
         catalog = {
             "C1": CourseEntry("C1", "Môn 1", "Môn 1", credits=3.0, score_type="numeric", is_gpa_counted=True),

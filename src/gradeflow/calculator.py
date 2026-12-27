@@ -200,7 +200,7 @@ def calculate_class_report(
         ClassReport ready for export_class_report.
     """
     db_courses = list_courses(conn)
-    all_courses = [*class_config.hk1, *class_config.hk2, *class_config.no_gpa]
+    all_courses = [*class_config.hk1, *class_config.hk2]
 
     course_labels: dict[str, str] = {}
     course_credits: dict[str, Decimal | None] = {}
@@ -226,10 +226,10 @@ def calculate_class_report(
             course_thresholds[code] = default_threshold
         else:
             course_labels[code] = code
-            course_types[code] = "pass_fail" if code in class_config.no_gpa else "numeric"
+            course_types[code] = "numeric"
             course_thresholds[code] = default_threshold
 
-        if code in class_config.no_gpa or course_types[code] == "pass_fail":
+        if course_types[code] == "pass_fail":
             course_credits[code] = None
         else:
             course_credits[code] = _resolve_credits(code, class_config, catalog, db_courses)

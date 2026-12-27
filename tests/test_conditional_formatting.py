@@ -67,7 +67,7 @@ def _make_mixed_report(
         for idx in range(1, student_count + 1)
     ]
     return ClassReport(
-        class_config=ClassConfig(class_key="TEST1", hk1=["N1", "PF_HK1"], hk2=["N2"], no_gpa=["PF_NG"]),
+        class_config=ClassConfig(class_key="TEST1", hk1=["N1", "PF_HK1"], hk2=["N2", "PF_NG"]),
         course_labels={"N1": "Toán", "PF_HK1": "Điều kiện", "N2": "Lý", "PF_NG": "GDTC"},
         course_credits={"N1": Decimal("3"), "PF_HK1": None, "N2": Decimal("2"), "PF_NG": None},
         hk1_credits=Decimal("3"),
@@ -167,7 +167,7 @@ def test_cf_uses_custom_global_pass_threshold_from_gpa_config(tmp_path: Path) ->
         )
         report = calculate_class_report(
             conn,
-            ClassConfig(class_key="TEST1", hk1=["M1"], hk2=[], no_gpa=[]),
+            ClassConfig(class_key="TEST1", hk1=["M1"], hk2=[]),
             {"M1": CourseEntry("M1", "Môn 1", "Môn 1", credits=3.0)},
             history_cfg=HistoryColumnConfig("all_attempts", "; ", ".", False, "keep_code", ["exam_date", "attempt_no"]),
             gpa_cfg=GpaConfig(pass_threshold=4.5, round_gpa_decimals=1, ungraded_policy="treat_as_zero", special_k_policy="zero_in_gpa"),

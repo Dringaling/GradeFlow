@@ -74,8 +74,7 @@ def test_export_preserves_distinct_hk1_hk2_summary_fills_and_widths(tmp_path: Pa
         hk2_header="TBC HK2",
         year_header="Cả năm",
         hk1=["H1", "H2", "H3"],
-        hk2=["K1", "K2"],
-        no_gpa=["PF1"],
+        hk2=["K1", "K2", "PF1"],
     )
     all_codes = ["H1", "H2", "H3", "K1", "K2", "PF1"]
     report = ClassReport(
@@ -99,6 +98,7 @@ def test_export_preserves_distinct_hk1_hk2_summary_fills_and_widths(tmp_path: Pa
             )
         ],
         anomalies=[],
+        course_types={c: ("pass_fail" if c == "PF1" else "numeric") for c in all_codes},
     )
     out_cfg = OutputConfig("values", False, "{class_key}_{date}_{count:02d}.xlsx", "{class_key}", False, [])
     out_path = export_class_report(report, template, tmp_path / "out", out_cfg, date_str="20261223")

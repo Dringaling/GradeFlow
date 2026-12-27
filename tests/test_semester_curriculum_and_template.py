@@ -188,7 +188,7 @@ def test_save_ensure_and_load_class_config_strip_no_gpa_and_example_toml_has_no_
     assert created is True
     assert cfg.hk1 == ["LANG01", "MILI01"]
     assert cfg.hk2 == []
-    assert cfg.no_gpa == []
+    assert not hasattr(cfg, "no_gpa")
     assert "no_gpa" not in cls_path.read_text(encoding="utf-8")
 
     # Legacy file with no_gpa and empty hk2 -> folds into hk1 and rewrites cleanly without no_gpa.
@@ -200,7 +200,6 @@ def test_save_ensure_and_load_class_config_strip_no_gpa_and_example_toml_has_no_
     loaded1 = load_class_config(legacy_hk1_path)
     assert loaded1.hk1 == ["LANG01", "MILI01"]
     assert loaded1.hk2 == []
-    assert loaded1.no_gpa == []
     assert "no_gpa" not in legacy_hk1_path.read_text(encoding="utf-8")
 
     # Legacy file with no_gpa and non-empty hk2 -> folds into hk2 and rewrites cleanly without no_gpa.
@@ -212,7 +211,6 @@ def test_save_ensure_and_load_class_config_strip_no_gpa_and_example_toml_has_no_
     loaded2 = load_class_config(legacy_hk2_path)
     assert loaded2.hk1 == ["LANG01"]
     assert loaded2.hk2 == ["IT01", "GDTC12"]
-    assert loaded2.no_gpa == []
     assert "no_gpa" not in legacy_hk2_path.read_text(encoding="utf-8")
 
 

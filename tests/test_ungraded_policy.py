@@ -80,7 +80,6 @@ def _make_class_cfg() -> ClassConfig:
         cohort_label="Khóa K3",
         hk1=["MON_A", "MON_B"],
         hk2=[],
-        no_gpa=[],
     )
 
 

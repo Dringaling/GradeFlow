@@ -205,7 +205,7 @@ def test_calculator_pass_fail_from_numeric_score_with_custom_threshold(tmp_path:
     insert_exam_record(conn, batch_id=b2, class_key="TEST1", student_id="SV01", course_code="MON_PF", attempt_no=2, exam_date="2026-02-10", score_hp=6.0, status="passed")
     conn.commit()
 
-    class_cfg = ClassConfig(class_key="TEST1", hk1=["MON_PF"], hk2=[], no_gpa=[])
+    class_cfg = ClassConfig(class_key="TEST1", hk1=["MON_PF"], hk2=[])
     history_cfg = HistoryColumnConfig("all_attempts", "; ", ".", False, "keep_code", ["exam_date", "attempt_no"])
     gpa_cfg = GpaConfig(4.0, 1, "treat_as_zero", "zero_in_gpa")
 
@@ -240,7 +240,7 @@ def test_exporter_keeps_hk1_column_but_excludes_pass_fail_from_gpa_and_credits(t
     insert_exam_record(conn, batch_id=b2, class_key="TEST1", student_id="SV01", course_code="MON_NUM", attempt_no=1, exam_date="2026-01-12", score_hp=8.0, status="passed")
     conn.commit()
 
-    class_cfg = ClassConfig(class_key="TEST1", display_title="TEST", cohort_label="K3", hk1=["MON_PF", "MON_NUM"], hk2=[], no_gpa=[])
+    class_cfg = ClassConfig(class_key="TEST1", display_title="TEST", cohort_label="K3", hk1=["MON_PF", "MON_NUM"], hk2=[])
     catalog = {
         "MON_PF": CourseEntry("MON_PF", "Môn PF", "Môn PF", credits=None, score_type="pass_fail", is_gpa_counted=False, pass_threshold=5.0),
         "MON_NUM": CourseEntry("MON_NUM", "Môn Số", "Môn Số", credits=3.0, score_type="numeric", is_gpa_counted=True),
@@ -290,7 +290,7 @@ def _prepare_cli_workspace(tmp_path: Path) -> Path:
     )
     save_class_config(
         tmp_path / "config" / "classes" / "TEST1.toml",
-        ClassConfig(class_key="TEST1", hk1=["MON_A"], hk2=[], no_gpa=[]),
+        ClassConfig(class_key="TEST1", hk1=["MON_A"], hk2=[]),
     )
     return tmp_path
 

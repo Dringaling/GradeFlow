@@ -163,8 +163,7 @@ def test_class_config_round_trip_and_missing_key(tmp_path: Path) -> None:
         hk2_header="TBC HK2",
         year_header="Cả năm",
         hk1=["GENB03"],
-        hk2=["PHYL00"],
-        no_gpa=["GDTC12"],
+        hk2=["PHYL00", "GDTC12"],
         credit_overrides={"GENB03": 2.0},
     )
     save_class_config(class_path, cfg)

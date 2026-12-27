@@ -129,7 +129,6 @@ class ClassConfig:
     year_header: str = "Cả năm"
     hk1: list[str] = field(default_factory=list)
     hk2: list[str] = field(default_factory=list)
-    no_gpa: list[str] = field(default_factory=list)
     credit_overrides: dict[str, float] = field(default_factory=dict)
 
 
@@ -404,7 +403,6 @@ def load_class_config(class_config_path: Path) -> ClassConfig:
         year_header=str(meta.get("year_header", "Cả năm")),
         hk1=hk1,
         hk2=hk2,
-        no_gpa=[],
         credit_overrides=credit_overrides,
     )
     if has_legacy_no_gpa:
@@ -483,7 +481,6 @@ def ensure_class_config(
         year_header="Cả năm",
         hk1=hk1,
         hk2=[],
-        no_gpa=[],
         credit_overrides={},
     )
     save_class_config(class_config_path, created_cfg)
@@ -518,7 +515,6 @@ def update_class_curriculum(
         cfg.hk2 = _dedup(hk2)
         hk2_set = set(cfg.hk2)
         cfg.hk1 = [c for c in cfg.hk1 if c not in hk2_set]
-    cfg.no_gpa = []
     save_class_config(class_config_path, cfg)
     return cfg
 

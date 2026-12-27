@@ -185,10 +185,9 @@ def test_handle_import_auto_creates_missing_class_config_and_preserves_existing(
     assert cfg.class_key == "NEWCLS"
     assert cfg.hk1 == ["NUM01", "PF01"]
     assert cfg.hk2 == []
-    assert cfg.no_gpa == []
 
     # Existing config must never be overwritten.
-    custom = ClassConfig(class_key="NEWCLS", display_title="Custom Title", hk1=["CUSTOM"], hk2=[], no_gpa=[])
+    custom = ClassConfig(class_key="NEWCLS", display_title="Custom Title", hk1=["CUSTOM"], hk2=[])
     save_class_config(class_cfg_path, custom)
     rc2 = handle_import(class_key="NEWCLS", root_dir=tmp_path)
     assert rc2 == 0

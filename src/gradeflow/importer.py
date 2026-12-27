@@ -318,7 +318,6 @@ def sync_courses_catalog_from_sheets(
 
             cls_cfg.hk1 = _rewrite_group(cls_cfg.hk1)
             cls_cfg.hk2 = _rewrite_group(cls_cfg.hk2)
-            cls_cfg.no_gpa = _rewrite_group(cls_cfg.no_gpa)
 
             for old_c, new_c in renamed_codes.items():
                 if old_c in cls_cfg.credit_overrides:

@@ -135,7 +135,7 @@ def test_empty_hk2_excluded_from_year_gpa_under_all_policies(tmp_path: Path) -> 
     """When HK2 has 0 graded courses, hk2_gpa is None and year_gpa == hk1_gpa under ALL policies."""
     conn = _setup_two_semester_db(tmp_path / "grades.db", grade_hk1_m1=True, grade_hk2_m3=False)
     hist = HistoryColumnConfig("all_attempts", "; ", ".", False, "keep_code", ["exam_date", "attempt_no"])
-    cls_cfg = ClassConfig(class_key="LOP1", hk1=["M1", "M2"], hk2=["M3", "M4"], no_gpa=[])
+    cls_cfg = ClassConfig(class_key="LOP1", hk1=["M1", "M2"], hk2=["M3", "M4"])
     try:
         for policy, expected_hk1 in (
             ("treat_as_zero", Decimal("4.8")),  # (8.0*3 + 0*2) / (3+2) = 4.8; HK2 (5cr) NOT included!
@@ -161,7 +161,7 @@ def test_empty_hk1_excluded_from_year_gpa_when_only_hk2_graded(tmp_path: Path) -
     """Symmetrically, when HK1 has 0 graded courses and HK2 has grades, hk1_gpa is None and year_gpa == hk2_gpa."""
     conn = _setup_two_semester_db(tmp_path / "grades.db", grade_hk1_m1=False, grade_hk2_m3=True)
     hist = HistoryColumnConfig("all_attempts", "; ", ".", False, "keep_code", ["exam_date", "attempt_no"])
-    cls_cfg = ClassConfig(class_key="LOP1", hk1=["M1", "M2"], hk2=["M3", "M4"], no_gpa=[])
+    cls_cfg = ClassConfig(class_key="LOP1", hk1=["M1", "M2"], hk2=["M3", "M4"])
     try:
         report = calculate_class_report(
             conn,
@@ -184,7 +184,7 @@ def test_hk2_with_only_pass_fail_graded_still_treated_as_empty_for_gpa(tmp_path:
         tmp_path / "grades.db", grade_hk1_m1=True, grade_hk2_m3=False, grade_hk2_pf=True
     )
     hist = HistoryColumnConfig("all_attempts", "; ", ".", False, "keep_code", ["exam_date", "attempt_no"])
-    cls_cfg = ClassConfig(class_key="LOP1", hk1=["M1", "M2"], hk2=["M3", "M4", "PF2"], no_gpa=[])
+    cls_cfg = ClassConfig(class_key="LOP1", hk1=["M1", "M2"], hk2=["M3", "M4", "PF2"])
     try:
         report = calculate_class_report(
             conn,
@@ -205,7 +205,7 @@ def test_formula_mode_empty_hk2_keeps_row5_credits_and_matches_values(tmp_path: 
     """In formula mode when HK2 has 0 graded courses, Row 5 keeps full credits, HK2 cell is blank, and Year divides by HK1 only."""
     conn = _setup_two_semester_db(tmp_path / "grades.db", grade_hk1_m1=True, grade_hk2_m3=False)
     hist = HistoryColumnConfig("all_attempts", "; ", ".", False, "keep_code", ["exam_date", "attempt_no"])
-    cls_cfg = ClassConfig(class_key="LOP1", hk1=["M1", "M2"], hk2=["M3", "M4"], no_gpa=[])
+    cls_cfg = ClassConfig(class_key="LOP1", hk1=["M1", "M2"], hk2=["M3", "M4"])
     out_cfg = OutputConfig(
         value_mode="formula",
         recalc_with_libreoffice=False,
@@ -253,7 +253,7 @@ def test_non_empty_hk2_still_applies_treat_as_zero(tmp_path: Path) -> None:
     """Once HK2 has at least 1 graded GPA course, treat_as_zero includes full HK1+HK2 credits."""
     conn = _setup_two_semester_db(tmp_path / "grades.db", grade_hk1_m1=True, grade_hk2_m3=True)
     hist = HistoryColumnConfig("all_attempts", "; ", ".", False, "keep_code", ["exam_date", "attempt_no"])
-    cls_cfg = ClassConfig(class_key="LOP1", hk1=["M1", "M2"], hk2=["M3", "M4"], no_gpa=[])
+    cls_cfg = ClassConfig(class_key="LOP1", hk1=["M1", "M2"], hk2=["M3", "M4"])
     try:
         report = calculate_class_report(
             conn,

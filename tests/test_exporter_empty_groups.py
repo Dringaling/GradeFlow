@@ -27,7 +27,6 @@ def test_export_keeps_blank_columns_for_empty_hk2_and_no_gpa(tmp_path: Path) -> 
         year_header="Cả năm",
         hk1=["GENB03"],
         hk2=[],
-        no_gpa=[],
     )
     report = ClassReport(
         class_config=class_cfg,

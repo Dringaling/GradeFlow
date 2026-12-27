@@ -138,7 +138,7 @@ def test_output_alias_round_trip_preserved_on_sync_and_used_in_export(tmp_path: 
         )
         report = calculate_class_report(
             conn,
-            ClassConfig(class_key="TEST1", hk1=["PHYL00"], hk2=[], no_gpa=[]),
+            ClassConfig(class_key="TEST1", hk1=["PHYL00"], hk2=[]),
             updated,
             history_cfg=HistoryColumnConfig("all_attempts", "; ", ".", False, "keep_code", ["exam_date", "attempt_no"]),
             gpa_cfg=GpaConfig(4.0, 1, "treat_as_zero", "zero_in_gpa"),
@@ -190,7 +190,7 @@ def test_input_single_source_of_truth_replaces_stale_duplicate_name_code(tmp_pat
     )
     save_class_config(
         classes_dir / "XNTHK3.toml",
-        ClassConfig(class_key="XNTHK3", hk1=["ENG01", "GENB03"], hk2=[], no_gpa=[]),
+        ClassConfig(class_key="XNTHK3", hk1=["ENG01", "GENB03"], hk2=[]),
     )
 
     sheet = parse_score_sheet(
@@ -264,7 +264,7 @@ def test_tier2_relative_match_blocks_number_mismatch_and_requires_confirmation(t
     save_courses_catalog(tmp_path / "config" / "courses.toml", catalog)
     save_class_config(
         tmp_path / "config" / "classes" / "PHCNK3.toml",
-        ClassConfig(class_key="PHCNK3", hk1=["PHYL00"], hk2=[], no_gpa=[]),
+        ClassConfig(class_key="PHCNK3", hk1=["PHYL00"], hk2=[]),
     )
     ex_dir = tmp_path / "input" / "PHCNK3" / "output_example"
     ex_dir.mkdir(parents=True)
@@ -323,7 +323,7 @@ def test_courses_cli_and_tui_edit_credits_and_output_alias(
     )
     save_class_config(
         tmp_path / "config" / "classes" / "PHCNK3.toml",
-        ClassConfig(class_key="PHCNK3", hk1=["MILI01"], hk2=[], no_gpa=[]),
+        ClassConfig(class_key="PHCNK3", hk1=["MILI01"], hk2=[]),
     )
     monkeypatch.chdir(tmp_path)
 
@@ -384,8 +384,7 @@ def test_class_placeholder_columns_render_and_promote_on_import(tmp_path: Path) 
         ClassConfig(
             class_key="XNTEST",
             hk1=["PHYL00", "Ngoại ngữ 1", "An toàn PXN"],
-            hk2=[],
-            no_gpa=["GDTC I,II"],
+            hk2=["GDTC I,II"],
             credit_overrides={"Ngoại ngữ 1": 3.0, "An toàn PXN": 2.0},
         ),
     )
@@ -422,7 +421,7 @@ def test_interactive_extract_prompts_for_missing_credits_or_pass_fail(tmp_path: 
     )
     save_class_config(
         tmp_path / "config" / "classes" / "PHCNK3.toml",
-        ClassConfig(class_key="PHCNK3", hk1=["LANG01", "MILI01"], hk2=[], no_gpa=[]),
+        ClassConfig(class_key="PHCNK3", hk1=["LANG01", "MILI01"], hk2=[]),
     )
     ex_dir = tmp_path / "input" / "PHCNK3" / "output_example"
     ex_dir.mkdir(parents=True)

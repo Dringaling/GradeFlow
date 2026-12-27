@@ -188,7 +188,7 @@ def test_fzf_select_one_live_streams_newly_added_classes(tmp_path: Path) -> None
 
 def _make_sample_report(class_key: str = "XNTHK3") -> ClassReport:
     return ClassReport(
-        class_config=ClassConfig(class_key=class_key, hk1=["M1"], hk2=[], no_gpa=[]),
+        class_config=ClassConfig(class_key=class_key, hk1=["M1"], hk2=[]),
         course_labels={"M1": "Môn 1"},
         course_credits={"M1": Decimal("3")},
         hk1_credits=Decimal("3"),
@@ -315,7 +315,7 @@ def test_open_directory_command_cross_platform_and_post_export_prompt(tmp_path: 
     )
     save_class_config(
         ws / "config" / "classes" / "TEST1.toml",
-        ClassConfig(class_key="TEST1", hk1=["M1"], hk2=[], no_gpa=[]),
+        ClassConfig(class_key="TEST1", hk1=["M1"], hk2=[]),
     )
     conn = connect_database(ws / "data" / "TEST1" / "grades.db")
     initialize_schema(conn)

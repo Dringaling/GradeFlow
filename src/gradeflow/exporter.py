@@ -382,20 +382,15 @@ def export_class_report(
         for col_idx in range(7, max(sheet.max_column, max_tpl_col) + 1):
             sheet.cell(row_idx, col_idx).value = None
 
-    if is_four_group_template:
-        # Runtime split based on courses.toml score_type:
-        # hk1 -> (hk1_gpa, hk1_no_gpa); hk2 (+ any in-memory legacy no_gpa) -> (hk2_gpa, hk2_no_gpa).
-        # Empty no_gpa groups are omitted; hk1_gpa/hk2_gpa keep 1 blank pair when empty.
-        hk1_gpa_codes = [c for c in class_cfg.hk1 if report.course_types.get(c) != "pass_fail"]
-        hk1_ng_codes = [c for c in class_cfg.hk1 if report.course_types.get(c) == "pass_fail"]
-        hk2_gpa_codes = [c for c in class_cfg.hk2 if report.course_types.get(c) != "pass_fail"]
-        hk2_ng_codes = [c for c in class_cfg.hk2 if report.course_types.get(c) == "pass_fail"]
-        seen_ng = set(hk1_ng_codes) | set(hk2_ng_codes) | set(hk1_gpa_codes) | set(hk2_gpa_codes)
-        for legacy_c in class_cfg.no_gpa:
-            if legacy_c not in seen_ng:
-                hk2_ng_codes.append(legacy_c)
-                seen_ng.add(legacy_c)
+    # Runtime split based purely on courses.toml score_type (no_gpa is never stored in ClassConfig):
+    # hk1 -> (hk1_gpa, hk1_no_gpa); hk2 -> (hk2_gpa, hk2_no_gpa).
+    hk1_gpa_codes = [c for c in class_cfg.hk1 if report.course_types.get(c) != "pass_fail"]
+    hk1_ng_codes = [c for c in class_cfg.hk1 if report.course_types.get(c) == "pass_fail"]
+    hk2_gpa_codes = [c for c in class_cfg.hk2 if report.course_types.get(c) != "pass_fail"]
+    hk2_ng_codes = [c for c in class_cfg.hk2 if report.course_types.get(c) == "pass_fail"]
 
+    if is_four_group_template:
+        # Empty no_gpa groups are omitted; hk1_gpa/hk2_gpa keep 1 blank pair when empty.
         course_order: list[tuple[str | None, str]] = [
             *([(code, "hk1") for code in hk1_gpa_codes] or [(None, "hk1")]),
             *([(code, "hk2") for code in hk2_gpa_codes] or [(None, "hk2")]),
@@ -403,11 +398,12 @@ def export_class_report(
             *[(code, "hk2_no_gpa") for code in hk2_ng_codes],
         ]
     else:
-        # Legacy 15-col 3-group template compatibility.
+        # Legacy 15-col 3-group template compatibility (single combined no_gpa group).
+        combined_ng_codes = [*hk1_ng_codes, *hk2_ng_codes]
         course_order = [
-            *([(code, "hk1") for code in class_cfg.hk1] or [(None, "hk1")]),
-            *([(code, "hk2") for code in class_cfg.hk2] or [(None, "hk2")]),
-            *([(code, "no_gpa") for code in class_cfg.no_gpa] or [(None, "no_gpa")]),
+            *([(code, "hk1") for code in hk1_gpa_codes] or [(None, "hk1")]),
+            *([(code, "hk2") for code in hk2_gpa_codes] or [(None, "hk2")]),
+            *([(code, "no_gpa") for code in combined_ng_codes] or [(None, "no_gpa")]),
         ]
 
     col_cursor = 7

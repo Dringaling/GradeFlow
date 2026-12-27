@@ -85,7 +85,6 @@ def test_export_expands_grouped_template_column_widths(tmp_path: Path) -> None:
             class_key="XNTHK3",
             hk1=["H1", "H2"],
             hk2=["K1"],
-            no_gpa=[],
         ),
         course_labels={"H1": "H1", "H2": "H2", "K1": "K1"},
         course_credits={"H1": Decimal("2"), "H2": Decimal("3"), "K1": Decimal("2")},

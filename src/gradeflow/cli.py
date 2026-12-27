@@ -391,7 +391,7 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
             if created:
                 print(
                     f"  [Cấu hình lớp] Đã tự tạo '{class_cfg_path.name}' "
-                    f"(bạn có thể chỉnh nhóm hk1/hk2/no_gpa trong {rules.paths.classes_dir}/{class_key}.toml)."
+                    f"(bạn có thể chỉnh nhóm hk1/hk2 trong {rules.paths.classes_dir}/{class_key}.toml)."
                 )
         print(
             importer_messages.IMPORT_SUMMARY.format(
@@ -744,7 +744,7 @@ def handle_export(
             if created:
                 print(
                     f"  [Cấu hình lớp] Đã tự tạo '{class_config_path.name}' "
-                    f"(bạn có thể chỉnh nhóm hk1/hk2/no_gpa trong {rules.paths.classes_dir}/{class_key}.toml)."
+                    f"(bạn có thể chỉnh nhóm hk1/hk2 trong {rules.paths.classes_dir}/{class_key}.toml)."
                 )
         else:
             class_cfg = load_class_config(class_config_path)
@@ -907,7 +907,7 @@ def _load_class_courses_union(root_dir: Path, rules, class_key: str) -> list[tup
     class_cfg_path = root_dir / rules.paths.classes_dir / f"{class_key}.toml"
     if class_cfg_path.exists():
         class_cfg = load_class_config(class_cfg_path)
-        for code in [*class_cfg.hk1, *class_cfg.hk2, *class_cfg.no_gpa]:
+        for code in [*class_cfg.hk1, *class_cfg.hk2]:
             if code not in seen:
                 seen.add(code)
                 ordered_codes.append(code)

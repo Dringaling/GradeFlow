@@ -107,7 +107,7 @@ def _build_wide_report(student_count: int = 3, include_anomalies: bool = True) -
         else []
     )
     return ClassReport(
-        class_config=ClassConfig(class_key="XNTHK3", hk1=hk1, hk2=hk2, no_gpa=no_gpa),
+        class_config=ClassConfig(class_key="XNTHK3", hk1=hk1, hk2=[*hk2, *no_gpa]),
         course_labels={c: c for c in all_codes},
         course_credits={c: (None if c in no_gpa else Decimal("2")) for c in all_codes},
         hk1_credits=Decimal("16"),
