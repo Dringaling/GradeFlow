@@ -284,50 +284,66 @@ def test_curriculum_interactive_cross_hides_semesters_preserves_order_clears_and
     assert lines[1].index("PHYL00") == lines[2].index("MILI01")
 
     # Simulate interactive flow:
-    # 1) Pick HK1 -> verify IT01 (in HK2) is hidden, preselected=[2, 3] for [LANG01, MILI01], choose [PHYL00, MILI01, LANG01] -> confirm True
-    # 2) Pick HK2 -> verify PHYL00, MILI01, LANG01 (now in HK1) are hidden -> pick __clear__ + IT01 -> confirm True -> HK2 becomes []
-    # 3) Pick back -> exit
-    submenu_choices = iter(["hk1\t", "hk2\t", "back\t"])
+    # 1) Pick HK1 -> verify IT01 (in HK2) is hidden, preselected=[1, 2] for [LANG01, MILI01], choose [PHYL00, MILI01, LANG01] -> confirm True
+    # 2) Pick HK2 -> verify PHYL00, MILI01, LANG01 (now in HK1) are hidden -> pick IT01 -> confirm True
+    # 3) Pick reset_hk2 -> confirm True -> HK2 becomes [] with explicit Vietnamese reset prompt
+    # 4) Pick reset_hk1 -> confirm False -> HK1 remains untouched!
+    # 5) Pick back -> exit
+    submenu_seen: list[list[str]] = []
+    submenu_choices = iter(["hk1\t", "hk2\t", "reset_hk2\t", "reset_hk1\t", "back\t"])
     multi_calls: list[dict] = []
     multi_returns = iter([
         ["PHYL00\t", "MILI01\t", "LANG01\t"],
-        ["__clear__\t", "IT01\t"],
+        ["IT01\t"],
     ])
-    confirm_defaults: list[bool] = []
+    confirm_calls: list[tuple[str, bool]] = []
+    confirm_answers = iter([True, True, True, False])
+
+    def fake_one(items: list[str], **_kw) -> str:
+        submenu_seen.append(list(items))
+        return next(submenu_choices)
 
     def fake_multi(items: list[str], **kwargs) -> list[str]:
         multi_calls.append({"items": list(items), **kwargs})
         return next(multi_returns)
 
     def fake_confirm(msg: str, *, default: bool = True, **_kw) -> bool:
-        confirm_defaults.append(default)
-        return True
+        confirm_calls.append((msg, default))
+        return next(confirm_answers)
 
     with (
-        patch("gradeflow.cli.fzf_select_one", side_effect=lambda *_a, **_kw: next(submenu_choices)),
+        patch("gradeflow.cli.fzf_select_one", side_effect=fake_one),
         patch("gradeflow.cli.fzf_select_multi", side_effect=fake_multi),
         patch("gradeflow.cli.gum_confirm", side_effect=fake_confirm),
     ):
         rc = handle_curriculum(class_key="PHCNK3", root_dir=tmp_path)
 
     assert rc == 0
-    # Call 1 (HK1): IT01 (in HK2) must be hidden; __clear__ at pos 1; LANG01 & MILI01 preselected at [2, 3]
+    # Submenu exposes dedicated Reset HK1 and Reset HK2 options.
+    submenu_keys = [row.split("\t", 1)[0] for row in submenu_seen[0]]
+    assert submenu_keys == ["hk1", "hk2", "reset_hk1", "reset_hk2", "back"]
+
+    # Call 1 (HK1): IT01 (in HK2) must be hidden; LANG01 & MILI01 preselected at [1, 2]; no __clear__ row
     hk1_keys = [row.split("\t", 1)[0] for row in multi_calls[0]["items"]]
-    assert hk1_keys[0] == "__clear__"
-    assert hk1_keys[1:3] == ["LANG01", "MILI01"]
+    assert "__clear__" not in hk1_keys
+    assert hk1_keys[:2] == ["LANG01", "MILI01"]
     assert "IT01" not in hk1_keys
-    assert multi_calls[0]["preselected_indices"] == [2, 3]
+    assert multi_calls[0]["preselected_indices"] == [1, 2]
     # Every course row displays both course name and course code!
-    for row in multi_calls[0]["items"][1:]:
+    for row in multi_calls[0]["items"]:
         code, visible = row.split("\t", 1)
         assert code in visible
 
-    # Call 2 (HK2): PHYL00, MILI01, LANG01 (in HK1) must be hidden; IT01 preselected at [2]
+    # Call 2 (HK2): PHYL00, MILI01, LANG01 (in HK1) must be hidden; IT01 preselected at [1]
     hk2_keys = [row.split("\t", 1)[0] for row in multi_calls[1]["items"]]
-    assert hk2_keys == ["__clear__", "IT01"]
-    assert multi_calls[1]["preselected_indices"] == [2]
+    assert hk2_keys == ["IT01"]
+    assert multi_calls[1]["preselected_indices"] == [1]
 
-    assert confirm_defaults == [True, True]
+    # Verify reset prompts & default=True
+    assert all(default is True for _, default in confirm_calls)
+    assert "Sẽ reset/làm trống danh sách môn học đã chọn cho HK 2" in confirm_calls[2][0]
+    assert "Sẽ reset/làm trống danh sách môn học đã chọn cho HK 1" in confirm_calls[3][0]
+
     out = capsys.readouterr().out
     assert "Danh sách môn của HK1:" in out
     assert "Danh sách môn của HK2:" in out

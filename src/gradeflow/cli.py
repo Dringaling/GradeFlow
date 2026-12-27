@@ -1294,6 +1294,8 @@ def handle_curriculum(
         submenu_items = [
             cli_messages.CURRICULUM_OPT_HK1_FMT.format(count=len(cls_cfg.hk1)),
             cli_messages.CURRICULUM_OPT_HK2_FMT.format(count=len(cls_cfg.hk2)),
+            cli_messages.CURRICULUM_OPT_RESET_HK1,
+            cli_messages.CURRICULUM_OPT_RESET_HK2,
             cli_messages.CURRICULUM_BACK_TO_MAIN,
         ]
         try:
@@ -1314,6 +1316,23 @@ def handle_curriculum(
         sem_key = picked_line.split("\t", 1)[0].strip()
         if sem_key == "back":
             return 0
+        if sem_key in ("reset_hk1", "reset_hk2"):
+            reset_num = 1 if sem_key == "reset_hk1" else 2
+            prompt_msg = cli_messages.CURRICULUM_RESET_CONFIRM_PROMPT.format(semester=reset_num)
+            try:
+                confirmed = gum_confirm(prompt_msg, default=True, root_dir=base_dir)
+            except UserCancelledError:
+                confirmed = False
+            if not confirmed:
+                print(cli_messages.CURRICULUM_CANCELLED_CONFIRM)
+                continue
+            if reset_num == 1:
+                updated = update_class_curriculum(class_cfg_path, class_key, hk1=[])
+                print(cli_messages.CURRICULUM_SAVED.format(semester=1, class_key=class_key, count=len(updated.hk1)))
+            else:
+                updated = update_class_curriculum(class_cfg_path, class_key, hk2=[])
+                print(cli_messages.CURRICULUM_SAVED.format(semester=2, class_key=class_key, count=len(updated.hk2)))
+            continue
         if sem_key not in ("hk1", "hk2"):
             continue
 
@@ -1322,18 +1341,24 @@ def handle_curriculum(
         current_list = list(cls_cfg.hk1 if sem_num == 1 else cls_cfg.hk2)
         other_set = set(cls_cfg.hk2 if sem_num == 1 else cls_cfg.hk1)
 
-        # Build ordered picker list: __clear__ at pos 1, saved courses at pos 2..k+1, remaining sorted by code.
+        # Build ordered picker list: saved courses at pos 1..k (pre-selected), remaining sorted by code.
         current_in_scope = [c for c in current_list if c not in other_set]
         remaining_codes = sorted(c for c in name_by_code if c not in other_set and c not in current_in_scope)
         ordered_codes = [*current_in_scope, *remaining_codes]
+        if not ordered_codes:
+            print(
+                f"Không còn môn nào khả dụng cho Học kỳ {sem_num} "
+                f"(tất cả đã nằm ở Học kỳ {other_num}; hãy bỏ chọn hoặc Reset HK {other_num} trước)."
+            )
+            continue
 
-        picker_items = [cli_messages.CURRICULUM_CLEAR_OPTION]
+        picker_items: list[str] = []
         for code in ordered_codes:
             full_name = name_by_code.get(code, code)
             short_type = "Đ/KĐ" if type_by_code.get(code) == "pass_fail" else "điểm số"
             picker_items.append(f"{code}\t{full_name}  [{code}] ({short_type})")
 
-        preselected_indices = list(range(2, 2 + len(current_in_scope))) if current_in_scope else None
+        preselected_indices = list(range(1, 1 + len(current_in_scope))) if current_in_scope else None
 
         try:
             chosen_lines = fzf_select_multi(
@@ -1351,15 +1376,13 @@ def handle_curriculum(
         except UserCancelledError:
             continue
 
-        chosen_keys: list[str] = []
+        new_codes: list[str] = []
         seen_chosen: set[str] = set()
         for line in chosen_lines:
             key = line.split("\t", 1)[0].strip()
             if key and key not in seen_chosen:
                 seen_chosen.add(key)
-                chosen_keys.append(key)
-
-        new_codes = [] if "__clear__" in chosen_keys else chosen_keys
+                new_codes.append(key)
 
         # Print 2-column aligned confirmation table and ask default-Yes before saving.
         print()

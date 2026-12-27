@@ -321,8 +321,9 @@ OPEN_FOLDER_FALLBACK = "  [Ghi chú] Không thể tự mở trình quản lý t�
 CURRICULUM_SUBMENU_HEADER = "Cấu hình môn học theo học kỳ cho lớp {class_key} (HK1: {hk1_count} môn | HK2: {hk2_count} môn):"
 CURRICULUM_OPT_HK1_FMT = "hk1\t1. Chọn môn Học kỳ 1 (Hiện tại: {count} môn)"
 CURRICULUM_OPT_HK2_FMT = "hk2\t2. Chọn môn Học kỳ 2 (Hiện tại: {count} môn)"
+CURRICULUM_OPT_RESET_HK1 = "reset_hk1\t3. Reset — Để trống danh sách môn Học kỳ 1"
+CURRICULUM_OPT_RESET_HK2 = "reset_hk2\t4. Reset — Để trống danh sách môn Học kỳ 2"
 CURRICULUM_BACK_TO_MAIN = "back\t← Quay lại menu chính"
-CURRICULUM_CLEAR_OPTION = "__clear__\t(Để trống không chọn môn nào — Dùng để reset danh sách môn học của kỳ)"
 CURRICULUM_PICKER_HEADER = (
     "Chọn các môn thuộc Học kỳ {semester} cho lớp {class_key} "
     "(tự ẩn các môn đã chọn ở Học kỳ {other_semester}):"
@@ -348,9 +349,30 @@ CURRICULUM_SUBMENU_PREVIEWS = {
         "Ví dụ:\n"
         "  Bấm Tab chọn mônA (MONA) vào HK2 -> file xuất tô màu cam đào của HK2."
     ),
+    "reset_hk1": (
+        "3. Reset — Để trống danh sách môn Học kỳ 1\n\n"
+        "Mục đích:\n"
+        "  Xóa trắng toàn bộ danh sách môn đã gán cho Học kỳ 1 của lớp hiện tại\n"
+        "  (không xóa dữ liệu điểm trong SQLite hay danh mục courses.toml).\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi muốn chọn lại danh sách môn HK1 từ đầu hoặc chuyển toàn bộ môn sang HK2.\n\n"
+        "Ví dụ:\n"
+        "  Reset HK1 -> mônA (MONA) được giải phóng để chọn lại ở HK1 hoặc HK2."
+    ),
+    "reset_hk2": (
+        "4. Reset — Để trống danh sách môn Học kỳ 2\n\n"
+        "Mục đích:\n"
+        "  Xóa trắng toàn bộ danh sách môn đã gán cho Học kỳ 2 của lớp hiện tại\n"
+        "  (không xóa dữ liệu điểm trong SQLite hay danh mục courses.toml).\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi lớp chưa có môn HK2 hoặc muốn giải phóng môn từ HK2 về HK1.\n\n"
+        "Ví dụ:\n"
+        "  Reset HK2 -> mônA (MONA) được giải phóng để chọn lại vào HK1."
+    ),
     "back": "Quay lại menu chính (tương đương nhấn phím Esc).",
 }
 CURRICULUM_CONFIRM_PROMPT = "Xác nhận lưu danh sách môn Học kỳ {semester} cho lớp {class_key}?"
+CURRICULUM_RESET_CONFIRM_PROMPT = "Sẽ reset/làm trống danh sách môn học đã chọn cho HK {semester}. Xác nhận thực hiện?"
 CURRICULUM_SAVED = "[Học kỳ] Đã lưu danh sách môn Học kỳ {semester} cho lớp {class_key} ({count} môn)."
 CURRICULUM_NO_COURSES = "Chưa có môn học nào trong config/courses.toml để chọn. Hãy chạy import trước."
 CURRICULUM_OVERLAP_ERROR = "Lỗi cấu hình học kỳ: các mã môn sau bị trùng giữa HK1 và HK2: {codes}."
