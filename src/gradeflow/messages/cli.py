@@ -316,6 +316,10 @@ ADD_CLASS_CREATED = "[Thêm lớp] Đã tạo sẵn thư mục lớp '{class_key
 ADD_CLASS_ALREADY_EXISTS = "[Thêm lớp] Thư mục lớp '{class_key}' đã tồn tại tại: {path}"
 ADD_CLASS_OPEN_CONFIRM = "Mở thư mục '{path}' ngay để chép file bảng điểm vào?"
 EXPORT_OPEN_FOLDER_CONFIRM = "Đã xuất báo cáo vào '{path}'. Mở thư mục chứa báo cáo ngay?"
+EXPORT_UNCONFIGURED_BLANK_CONFIRM = (
+    "Các môn [{codes}] chưa có trong config/courses.toml (chưa có file điểm input) và chưa có ĐVHT. "
+    "Vẫn xuất file với các cột môn này để trống dữ liệu (giữ đủ cột đúng học kỳ, không thêm vào courses.toml)?"
+)
 OPEN_FOLDER_FALLBACK = "  [Ghi chú] Không thể tự mở trình quản lý tệp trên môi trường này. Đường dẫn thư mục: {path}"
 
 CURRICULUM_SUBMENU_HEADER = "Cấu hình môn học theo học kỳ cho lớp {class_key} (HK1: {hk1_count} môn | HK2: {hk2_count} môn):"

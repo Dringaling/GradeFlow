@@ -652,12 +652,26 @@ def handle_extract_example(
             save_courses_catalog(catalog_path, catalog)
             print("Đã cập nhật config/courses.toml.")
 
-    # Interactive prompt for any class numeric course still missing credits (e.g. MILI01 not in example).
-    still_missing = [
-        code
-        for code, _ in class_courses
-        if code in catalog and catalog[code].score_type == "numeric" and catalog[code].credits is None
-    ]
+    # Interactive prompt ONLY for real courses present in courses.toml (from input) that still lack credits.
+    # Courses absent from courses.toml (never imported from input) are NOT added to courses.toml.
+    class_cfg_path = base_dir / rules.paths.classes_dir / f"{class_key}.toml"
+    class_overrides = (
+        load_class_config(class_cfg_path).credit_overrides if class_cfg_path.exists() else {}
+    )
+    still_missing: list[str] = []
+    seen_missing: set[str] = set()
+    for code, _ in class_courses:
+        if code in seen_missing or code not in catalog:
+            continue
+        entry = catalog[code]
+        if entry.score_type == "pass_fail":
+            continue
+        if code in class_overrides and class_overrides[code] > 0:
+            continue
+        if entry.credits is not None and entry.credits > 0:
+            continue
+        seen_missing.add(code)
+        still_missing.append(code)
     if still_missing:
         if is_tty:
             _prompt_missing_credits_interactive(base_dir, catalog_path, class_key, still_missing, catalog)
@@ -754,10 +768,15 @@ def handle_export(
             roster_rows = _load_optional_roster(base_dir / rules.paths.input_dir / class_key)
             roster_ids = {row.student_id for row in roster_rows}
 
+        blank_unconfigured_courses: set[str] = set()
         if sys.stdin.isatty():
             db_courses_map = list_courses(conn)
-            missing_export_codes: list[str] = []
+            missing_catalog_codes: list[str] = []
+            unconfigured_invalid_codes: list[str] = []
+            seen_export_missing: set[str] = set()
             for code in [*class_cfg.hk1, *class_cfg.hk2]:
+                if code in seen_export_missing:
+                    continue
                 entry = catalog.get(code)
                 if entry is not None and entry.score_type == "pass_fail":
                     continue
@@ -767,13 +786,39 @@ def handle_export(
                     continue
                 if code in db_courses_map and db_courses_map[code]["credits"] is not None:
                     continue
+                seen_export_missing.add(code)
                 if code in catalog or code in db_courses_map:
-                    missing_export_codes.append(code)
-            if missing_export_codes:
+                    missing_catalog_codes.append(code)
+                else:
+                    unconfigured_invalid_codes.append(code)
+
+            if missing_catalog_codes:
                 _prompt_missing_credits_interactive(
-                    base_dir, catalog_path, class_key, missing_export_codes, catalog
+                    base_dir, catalog_path, class_key, missing_catalog_codes, catalog
                 )
                 catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
+
+            if unconfigured_invalid_codes:
+                for u_code in unconfigured_invalid_codes:
+                    print(
+                        exporter_messages.UNCONFIGURED_COURSE_MISSING_CREDITS.format(
+                            course_code=u_code,
+                            class_key=class_key,
+                        ),
+                        file=sys.stderr,
+                    )
+                try:
+                    allow_blank = gum_confirm(
+                        cli_messages.EXPORT_UNCONFIGURED_BLANK_CONFIRM.format(
+                            codes=", ".join(unconfigured_invalid_codes)
+                        ),
+                        default=True,
+                        root_dir=base_dir,
+                    )
+                except UserCancelledError:
+                    allow_blank = False
+                if allow_blank:
+                    blank_unconfigured_courses.update(unconfigured_invalid_codes)
 
         report = calculate_class_report(
             conn,
@@ -792,6 +837,7 @@ def handle_export(
         base_dir / rules.paths.output_dir,
         rules.output,
         mode_override=mode_override,
+        blank_unconfigured_courses=blank_unconfigured_courses or None,
     )
     print(
         exporter_messages.EXPORT_SUMMARY.format(

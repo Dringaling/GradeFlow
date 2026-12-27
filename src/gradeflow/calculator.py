@@ -74,6 +74,7 @@ class ClassReport:
     graded_courses: set[str] = field(default_factory=set)
     course_types: dict[str, str] = field(default_factory=dict)
     pass_threshold: Decimal = Decimal("4.0")
+    unconfigured_courses: set[str] = field(default_factory=set)
 
 
 def round_half_up(value: Decimal, decimals: int) -> Decimal:
@@ -206,6 +207,7 @@ def calculate_class_report(
     course_credits: dict[str, Decimal | None] = {}
     course_types: dict[str, str] = {}
     course_thresholds: dict[str, Decimal] = {}
+    unconfigured_courses: set[str] = set()
     default_threshold = Decimal(str(gpa_cfg.pass_threshold))
     for code in all_courses:
         if code in catalog:
@@ -228,6 +230,7 @@ def calculate_class_report(
             course_labels[code] = code
             course_types[code] = "numeric"
             course_thresholds[code] = default_threshold
+            unconfigured_courses.add(code)
 
         if course_types[code] == "pass_fail":
             course_credits[code] = None
@@ -438,4 +441,5 @@ def calculate_class_report(
         graded_courses=graded_courses,
         course_types=course_types,
         pass_threshold=default_threshold,
+        unconfigured_courses=unconfigured_courses,
     )

@@ -253,6 +253,7 @@ def export_class_report(
     *,
     mode_override: str | None = None,
     date_str: str | None = None,
+    blank_unconfigured_courses: set[str] | None = None,
 ) -> Path:
     """Render a ClassReport into an .xlsx workbook cloned from output_template.xlsx.
 
@@ -263,18 +264,28 @@ def export_class_report(
         output_cfg: Export settings from rules.toml.
         mode_override: Optional 'values' or 'formula' override.
         date_str: Optional YYYYMMDD override for deterministic filenames.
+        blank_unconfigured_courses: Optional set of unconfigured course keys explicitly
+            approved by the user to render as blank columns without ĐVHT, GPA, or CF.
     Output:
         Path to the written .xlsx file. Raises ExportError on missing credits/template or IO error.
     """
     class_cfg = report.class_config
     value_mode = mode_override or output_cfg.value_mode
+    blank_set = set(blank_unconfigured_courses or ())
 
     # Validate credits for every GPA-counted course before touching the workbook.
     for code in [*class_cfg.hk1, *class_cfg.hk2]:
-        if report.course_types.get(code) == "pass_fail":
+        if report.course_types.get(code) == "pass_fail" or code in blank_set:
             continue
         credits = report.course_credits.get(code)
         if credits is None or credits <= 0:
+            if code in report.unconfigured_courses:
+                raise ExportError(
+                    exporter_messages.UNCONFIGURED_COURSE_MISSING_CREDITS.format(
+                        course_code=code,
+                        class_key=class_cfg.class_key,
+                    )
+                )
             raise ExportError(
                 exporter_messages.MISSING_CREDITS.format(
                     course_code=code,
@@ -453,7 +464,12 @@ def export_class_report(
 
         # Row 5 credits MUST sit in the RIGHT column so SUMPRODUCT ignores left-column text.
         is_no_gpa_group = group in ("no_gpa", "hk1_no_gpa", "hk2_no_gpa")
-        if code is not None and not is_no_gpa_group and report.course_types.get(code) != "pass_fail":
+        if (
+            code is not None
+            and code not in blank_set
+            and not is_no_gpa_group
+            and report.course_types.get(code) != "pass_fail"
+        ):
             credit_val = report.course_credits[code]
             right_credit_cell = sheet.cell(5, right_col, _decimal_to_excel_number(credit_val))
             _apply_style(style_r5_hk1_r, right_credit_cell)
@@ -628,7 +644,7 @@ def export_class_report(
         numeric_final_cols: list[int] = []
         pass_fail_final_cols: list[int] = []
         for code, group in course_order:
-            if code is None or code not in course_columns:
+            if code is None or code not in course_columns or code in blank_set:
                 continue
             right_col = course_columns[code][1]
             if group in ("no_gpa", "hk1_no_gpa", "hk2_no_gpa") or report.course_types.get(code) == "pass_fail":

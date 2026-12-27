@@ -438,3 +438,113 @@ def test_interactive_extract_prompts_for_missing_credits_or_pass_fail(tmp_path: 
     assert cat["LANG01"].output_alias == "Ngoại ngữ 1"
     assert cat["MILI01"].score_type == "pass_fail"
     assert cat["MILI01"].is_gpa_counted is False
+
+
+def test_unconfigured_course_not_in_courses_toml_never_added_and_prompts_blank_column_export(
+    tmp_path: Path,
+) -> None:
+    """Course absent from courses.toml/input is never added to courses.toml:
+    - Non-TTY or declining confirm -> raises contextual ExportError (exit code 1).
+    - Interactive TTY confirming Yes -> exports with blank column in its semester (no credits, no CF, untouched courses.toml).
+    - Real courses in courses.toml missing credits (MILI01) still get the normal ĐVHT/pass_fail prompt.
+    """
+    from gradeflow.cli import handle_export
+    from gradeflow.errors import ExportError
+
+    (tmp_path / "config" / "classes").mkdir(parents=True)
+    (tmp_path / "templates").mkdir(parents=True)
+    (tmp_path / "templates" / "output_template.xlsx").write_bytes(
+        (REPO_ROOT / "templates" / "output_template.xlsx").read_bytes()
+    )
+    (tmp_path / "config" / "rules.toml").write_text(
+        (REPO_ROOT / "config" / "rules.example.toml").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    save_courses_catalog(
+        tmp_path / "config" / "courses.toml",
+        {
+            "PHYL00": CourseEntry("PHYL00", "TRIẾT HỌC", "Triết học", credits=3.0),
+            "MILI01": CourseEntry("MILI01", "GDQP 1", "GDQP 1", credits=None),
+        },
+    )
+    # GDTC I,II is NOT in courses.toml or DB and has NO credit_overrides -> invalid/unconfigured.
+    # 'An toàn PXN' is NOT in courses.toml or DB but HAS credit_overrides=2 -> keeps old behavior (valid!).
+    # MILI01 IS in courses.toml with credits=None -> normal ĐVHT/pass_fail prompt.
+    save_class_config(
+        tmp_path / "config" / "classes" / "TESTCLASS2.toml",
+        ClassConfig(
+            class_key="TESTCLASS2",
+            hk1=["PHYL00", "MILI01", "An toàn PXN"],
+            hk2=["GDTC I,II"],
+            credit_overrides={"An toàn PXN": 2.0},
+        ),
+    )
+    conn = connect_database(tmp_path / "data" / "TESTCLASS2" / "grades.db")
+    initialize_schema(conn)
+    upsert_course(conn, "PHYL00", "TRIẾT HỌC", "Triết học", 3.0, "numeric", True)
+    upsert_student(conn, "SV01", "Nguyễn Văn A", group_no="01", source_priority=30)
+    b1 = insert_import_batch(conn, class_key="TESTCLASS2", file_role="score_sheet", file_name="p.xlsx", file_sha256="h1", course_code="PHYL00", attempt_no=1)
+    insert_exam_record(conn, batch_id=b1, class_key="TESTCLASS2", student_id="SV01", course_code="PHYL00", attempt_no=1, exam_date="2026-10-01", score_hp=8.0, status="passed")
+    conn.commit()
+    conn.close()
+
+    # 1) Interactive TTY: MILI01 gets gum_choose (set 2 ĐVHT); GDTC I,II does NOT get gum_choose,
+    #    instead gets gum_confirm -> declining raises contextual ExportError and leaves courses.toml clean.
+    choose_headers: list[str] = []
+    confirm_prompts: list[str] = []
+
+    with (
+        patch("gradeflow.cli.sys.stdin.isatty", return_value=True),
+        patch("gradeflow.cli.gum_choose", side_effect=lambda _o, *, header="", **_kw: (choose_headers.append(header), "Nhập Số ĐVHT ngay")[1]),
+        patch("gradeflow.cli.gum_input", return_value="2"),
+        patch("gradeflow.cli.gum_confirm", side_effect=lambda msg, **_kw: (confirm_prompts.append(msg), False)[1]),
+    ):
+        with pytest.raises(ExportError) as exc_info:
+            handle_export(class_key="TESTCLASS2", mode_override="values", root_dir=tmp_path, no_open=True)
+
+    assert len(choose_headers) == 1 and "MILI01" in choose_headers[0]
+    assert "GDTC I,II" not in choose_headers[0]
+    assert len(confirm_prompts) == 1 and "GDTC I,II" in confirm_prompts[0]
+    assert "GDTC I,II" in str(exc_info.value)
+    assert "courses.toml" in str(exc_info.value)
+    cat_after_decline = load_courses_catalog(tmp_path / "config" / "courses.toml")
+    assert "GDTC I,II" not in cat_after_decline
+    assert cat_after_decline["MILI01"].credits == 2.0
+
+    # 2) Non-TTY: raises contextual ExportError directly (never prompts, never mutates courses.toml).
+    with patch("gradeflow.cli.sys.stdin.isatty", return_value=False):
+        with pytest.raises(ExportError) as exc_non_tty:
+            handle_export(class_key="TESTCLASS2", mode_override="values", root_dir=tmp_path, no_open=True)
+    assert "GDTC I,II" in str(exc_non_tty.value)
+    assert "input" in str(exc_non_tty.value).lower()
+    assert "GDTC I,II" not in load_courses_catalog(tmp_path / "config" / "courses.toml")
+
+    # 3) Interactive TTY confirming Yes -> exports cleanly with GDTC I,II as an empty HK2 column (no credits, no CF, not added to courses.toml).
+    with (
+        patch("gradeflow.cli.sys.stdin.isatty", return_value=True),
+        patch("gradeflow.cli.gum_confirm", return_value=True),
+    ):
+        out_path = handle_export(class_key="TESTCLASS2", mode_override="values", root_dir=tmp_path, no_open=True)
+
+    assert out_path.is_file()
+    assert "GDTC I,II" not in load_courses_catalog(tmp_path / "config" / "courses.toml")
+
+    wb = load_workbook(out_path, data_only=False)
+    try:
+        ws = wb.active
+        # HK1: PHYL00 (G:H=7,8), MILI01 (I:J=9,10), An toàn PXN (K:L=11,12, ĐVHT=2 from credit_overrides);
+        # HK2: GDTC I,II (M:N=13,14, blank unconfigured column)
+        assert ws.cell(4, 11).value == "An toàn PXN"
+        assert ws.cell(5, 12).value == 2
+        assert "An toàn PXN" not in load_courses_catalog(tmp_path / "config" / "courses.toml")
+
+        assert ws.cell(4, 13).value == "GDTC I,II"
+        assert ws.cell(4, 13).fill.fgColor.rgb == "FFFBD4B4"  # HK2 peach color
+        assert ws.cell(5, 14).value is None  # no ĐVHT
+        assert ws.cell(6, 13).value is None  # empty history
+        assert ws.cell(6, 14).value is None  # empty score
+        # No CF rule applied on blank unconfigured column N
+        cf_sqrefs = {str(cf.sqref) for cf in ws.conditional_formatting}
+        assert "N6" not in cf_sqrefs and "N6:N6" not in cf_sqrefs
+    finally:
+        wb.close()

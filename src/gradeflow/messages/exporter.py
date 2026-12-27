@@ -4,6 +4,10 @@ MISSING_CREDITS = (
     "Môn tính TBC '{course_code}' chưa có Số ĐVHT hợp lệ (hiện tại: {credits}). "
     "Hãy cập nhật config/courses.toml hoặc [credit_overrides] trong config/classes/{class_key}.toml."
 )
+UNCONFIGURED_COURSE_MISSING_CREDITS = (
+    "Môn '{course_code}' chưa có trong config/courses.toml (chưa xuất hiện trong file điểm input) "
+    "và chưa có Số ĐVHT ở [credit_overrides] trong config/classes/{class_key}.toml nên chưa hợp lệ để tính điểm."
+)
 TEMPLATE_NOT_FOUND = "Không tìm thấy file template xuất báo cáo tại: {path}."
 OUTPUT_WRITE_FAILED = (
     "Không thể ghi file output '{path}' (có thể file đang được mở hoặc thiếu quyền ghi): {detail}."
