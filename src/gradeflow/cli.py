@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import re
+import shutil
 import sys
 from typing import Sequence
 
@@ -48,7 +50,14 @@ from gradeflow.parsers.output_example import (
 )
 from gradeflow.parsers.roster import parse_roster
 from gradeflow.parsers.score_sheet import parse_score_sheet
-from gradeflow.tui_fzf import fzf_select_one, gum_choose, gum_confirm, gum_input
+from gradeflow.tui_fzf import (
+    fzf_select_one,
+    fzf_select_one_live,
+    gum_choose,
+    gum_confirm,
+    gum_input,
+    open_directory_in_file_manager,
+)
 
 
 class VietnameseArgumentParser(argparse.ArgumentParser):
@@ -98,6 +107,11 @@ def build_parser() -> VietnameseArgumentParser:
         action="store_true",
         help="Tự động chấp nhận khớp tương đối duy nhất (1-1) và cập nhật ĐVHT khi chạy không tương tác",
     )
+    all_parser.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Không hỏi mở thư mục chứa báo cáo sau khi xuất xong",
+    )
 
     import_parser = subparsers.add_parser("import", help="Nạp bảng điểm học phần vào SQLite")
     import_parser.add_argument("class_key", help="Tên thư mục lớp trong input/")
@@ -123,6 +137,11 @@ def build_parser() -> VietnameseArgumentParser:
         choices=["values", "formula"],
         default=None,
         help="Chế độ xuất: 'values' (số thuần) hoặc 'formula' (công thức Excel)",
+    )
+    export_parser.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Không hỏi mở thư mục chứa báo cáo sau khi xuất xong",
     )
 
     courses_parser = subparsers.add_parser(
@@ -155,6 +174,71 @@ def build_parser() -> VietnameseArgumentParser:
 
 
 EXAMPLE_CLASS_DIR_NAME = "class_example"
+_VALID_NEW_CLASS_RE = re.compile(r"^[A-Z0-9]+$")
+
+
+def validate_new_class_name(raw_name: str) -> tuple[bool, str]:
+    """Validate and auto-uppercase a new class folder name (ASCII letters and digits only)."""
+    cleaned = raw_name.strip().upper()
+    if not cleaned or cleaned == EXAMPLE_CLASS_DIR_NAME.upper().replace("_", ""):
+        return False, cleaned
+    if not _VALID_NEW_CLASS_RE.fullmatch(cleaned):
+        return False, cleaned
+    return True, cleaned
+
+
+def _copy_class_guides(root_dir: Path, input_dir_name: str, class_dir: Path) -> None:
+    """Copy starter HUONG_DAN.txt guides from input/class_example/ into class_dir when absent."""
+    example_root = root_dir / input_dir_name / EXAMPLE_CLASS_DIR_NAME
+    (class_dir / "output_example").mkdir(parents=True, exist_ok=True)
+    for rel in (Path("HUONG_DAN.txt"), Path("output_example") / "HUONG_DAN.txt"):
+        src = example_root / rel
+        dst = class_dir / rel
+        if src.is_file() and not dst.exists():
+            shutil.copy2(src, dst)
+
+
+def _handle_add_new_class(root_dir: Path, input_dir_name: str) -> str | None:
+    """Prompt for a new class name (alphanumeric, auto-upcased), create its folder, and offer to open it."""
+    while True:
+        try:
+            raw_name = gum_input(
+                cli_messages.ADD_CLASS_INPUT_PROMPT,
+                placeholder="VD: PHCNK3",
+                root_dir=root_dir,
+            )
+        except UserCancelledError:
+            return None
+
+        ok, class_key = validate_new_class_name(raw_name)
+        if not ok:
+            print(cli_messages.ADD_CLASS_INVALID_NAME.format(value=raw_name), file=sys.stderr)
+            continue
+        break
+
+    class_dir = root_dir / input_dir_name / class_key
+    existed = class_dir.is_dir()
+    class_dir.mkdir(parents=True, exist_ok=True)
+    _copy_class_guides(root_dir, input_dir_name, class_dir)
+
+    if existed:
+        print(cli_messages.ADD_CLASS_ALREADY_EXISTS.format(class_key=class_key, path=class_dir))
+    else:
+        print(cli_messages.ADD_CLASS_CREATED.format(class_key=class_key, path=class_dir))
+
+    try:
+        should_open = gum_confirm(
+            cli_messages.ADD_CLASS_OPEN_CONFIRM.format(path=class_dir),
+            default=True,
+            root_dir=root_dir,
+        )
+    except UserCancelledError:
+        should_open = False
+
+    if should_open:
+        if not open_directory_in_file_manager(class_dir):
+            print(cli_messages.OPEN_FOLDER_FALLBACK.format(path=class_dir))
+    return class_key
 
 
 def _list_class_score_sheets(class_dir: Path) -> list[Path]:
@@ -615,6 +699,7 @@ def handle_export(
     class_key: str,
     mode_override: str | None = None,
     root_dir: Path | None = None,
+    no_open: bool = False,
 ) -> Path:
     """Calculate GPA and export the class summary workbook."""
     base_dir = root_dir if root_dir is not None else Path.cwd()
@@ -702,6 +787,18 @@ def handle_export(
             anomaly_count=len(report.anomalies),
         )
     )
+    if not no_open and sys.stdin.isatty():
+        try:
+            should_open = gum_confirm(
+                cli_messages.EXPORT_OPEN_FOLDER_CONFIRM.format(path=output_path.parent),
+                default=True,
+                root_dir=base_dir,
+            )
+        except UserCancelledError:
+            should_open = False
+        if should_open:
+            if not open_directory_in_file_manager(output_path.parent):
+                print(cli_messages.OPEN_FOLDER_FALLBACK.format(path=output_path.parent))
     return output_path
 
 
@@ -711,6 +808,7 @@ def handle_all(
     mode_override: str | None = None,
     root_dir: Path | None = None,
     auto_yes: bool = False,
+    no_open: bool = False,
 ) -> int:
     """Run the full end-to-end workflow from a clean SQLite DB rebuilt from input/."""
     base_dir = root_dir if root_dir is not None else Path.cwd()
@@ -731,7 +829,12 @@ def handle_all(
     if example_dir.is_dir():
         handle_extract_example(class_key=class_key, root_dir=root_dir, auto_yes=auto_yes)
     handle_check(class_key=class_key, root_dir=root_dir, prompt_override=False)
-    handle_export(class_key=class_key, mode_override=mode_override, root_dir=root_dir)
+    handle_export(
+        class_key=class_key,
+        mode_override=mode_override,
+        root_dir=root_dir,
+        no_open=no_open,
+    )
     return 0
 
 
@@ -1103,6 +1206,16 @@ def _format_fixed_menu_row(raw_item: str, *, key_width: int = 10) -> str:
     return f"{key}\t{display_key}  {label}"
 
 
+def _build_class_picker_preview_cmd() -> str:
+    """Build fzf preview command showing add-class guide or class summary."""
+    py = sys.executable.replace("\\", "/")
+    return (
+        f'"{py}" -c "import sys; from gradeflow.messages import cli; '
+        f'k=sys.argv[1].split(chr(9))[0].strip(); '
+        f'print(cli.CLASS_PICKER_PREVIEWS.get(k, f\'Lớp: {{k}}\\n\\nNhấn Enter để chọn lớp {{k}} và tiếp tục.\'))" {{}}'
+    )
+
+
 def _run_interactive_menu(root_dir: Path) -> int:
     """Launch the interactive fzf/gum main menu."""
     rules_path = root_dir / "config" / "rules.toml"
@@ -1139,36 +1252,75 @@ def _run_interactive_menu(root_dir: Path) -> int:
             continue
 
         classes = _list_available_classes(root_dir, rules.paths.input_dir)
-        if not classes:
-            print(cli_messages.NO_CLASSES_FOUND.format(path=root_dir / rules.paths.input_dir))
-            return 1
+        if action in ("all", "import"):
+            initial_picker_items = [
+                cli_messages.CLASS_PICKER_ADD_NEW,
+                *(f"{c}\t{c}" for c in classes),
+                cli_messages.CLASS_PICKER_BACK,
+            ]
+            try:
+                picked_line = fzf_select_one_live(
+                    initial_picker_items,
+                    lambda: [f"{c}\t{c}" for c in _list_available_classes(root_dir, rules.paths.input_dir)],
+                    poll_interval=3.0,
+                    prompt="Chọn lớp > ",
+                    header=cli_messages.CLASS_PICKER_HEADER_ADD,
+                    preview_cmd=_build_class_picker_preview_cmd(),
+                    root_dir=root_dir,
+                )
+            except UserCancelledError:
+                continue
+            picked_key = picked_line.split("\t", 1)[0].strip()
+            if picked_key == "back":
+                continue
+            if picked_key == "add_class":
+                _handle_add_new_class(root_dir, rules.paths.input_dir)
+                continue
+            class_key = picked_key
+        else:
+            if not classes:
+                print(cli_messages.NO_CLASSES_FOUND.format(path=root_dir / rules.paths.input_dir))
+                continue
+            try:
+                class_key = fzf_select_one(classes, prompt="Chọn lớp > ", root_dir=root_dir)
+            except UserCancelledError:
+                continue
 
-        class_key = fzf_select_one(classes, prompt="Chọn lớp > ", root_dir=root_dir)
         if action == "all":
-            mode_line = fzf_select_one(
-                [cli_messages.EXPORT_MODE_VALUES, cli_messages.EXPORT_MODE_FORMULA],
-                prompt="Chế độ xuất > ",
-                preview_cmd=_build_dict_preview_cmd("EXPORT_MODE_PREVIEWS"),
-                root_dir=root_dir,
-            )
+            try:
+                mode_line = fzf_select_one(
+                    [cli_messages.EXPORT_MODE_VALUES, cli_messages.EXPORT_MODE_FORMULA],
+                    prompt="Chế độ xuất > ",
+                    preview_cmd=_build_dict_preview_cmd("EXPORT_MODE_PREVIEWS"),
+                    root_dir=root_dir,
+                )
+            except UserCancelledError:
+                continue
             mode = mode_line.split("\t", 1)[0].strip()
-            return handle_all(class_key=class_key, mode_override=mode, root_dir=root_dir)
+            handle_all(class_key=class_key, mode_override=mode, root_dir=root_dir)
+            continue
         if action == "import":
-            return handle_import(class_key=class_key, root_dir=root_dir)
+            handle_import(class_key=class_key, root_dir=root_dir)
+            continue
         if action == "extract-example":
-            return handle_extract_example(class_key=class_key, root_dir=root_dir)
+            handle_extract_example(class_key=class_key, root_dir=root_dir)
+            continue
         if action == "check":
-            return handle_check(class_key=class_key, root_dir=root_dir)
+            handle_check(class_key=class_key, root_dir=root_dir)
+            continue
         if action == "export":
-            mode_line = fzf_select_one(
-                [cli_messages.EXPORT_MODE_VALUES, cli_messages.EXPORT_MODE_FORMULA],
-                prompt="Chế độ xuất > ",
-                preview_cmd=_build_dict_preview_cmd("EXPORT_MODE_PREVIEWS"),
-                root_dir=root_dir,
-            )
+            try:
+                mode_line = fzf_select_one(
+                    [cli_messages.EXPORT_MODE_VALUES, cli_messages.EXPORT_MODE_FORMULA],
+                    prompt="Chế độ xuất > ",
+                    preview_cmd=_build_dict_preview_cmd("EXPORT_MODE_PREVIEWS"),
+                    root_dir=root_dir,
+                )
+            except UserCancelledError:
+                continue
             mode = mode_line.split("\t", 1)[0].strip()
             handle_export(class_key=class_key, mode_override=mode, root_dir=root_dir)
-            return 0
+            continue
         if action == "courses":
             handle_courses(class_key=class_key, root_dir=root_dir)
             continue
@@ -1197,6 +1349,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 class_key=args.class_key,
                 mode_override=args.mode,
                 auto_yes=bool(getattr(args, "yes", False)),
+                no_open=bool(getattr(args, "no_open", False)),
             )
         if args.command == "import":
             return handle_import(class_key=args.class_key)
@@ -1208,7 +1361,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "check":
             return handle_check(class_key=args.class_key)
         if args.command == "export":
-            handle_export(class_key=args.class_key, mode_override=args.mode)
+            handle_export(
+                class_key=args.class_key,
+                mode_override=args.mode,
+                no_open=bool(getattr(args, "no_open", False)),
+            )
             return 0
         if args.command == "courses":
             return handle_courses(

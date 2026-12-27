@@ -271,3 +271,35 @@ EXAMPLE_RELATIVE_MATCH_CONFIRM = (
     "Môn học mã {code} có tên trong input là '{input_name}' nhưng chỉ tìm thấy "
     "'{example_name}' tương đối khớp. Khớp mã môn với cả hai tên gọi môn học này?"
 )
+
+CLASS_PICKER_ADD_NEW = "add_class\t+ Lớp chưa có trong danh sách? Thêm lớp mới"
+CLASS_PICKER_BACK = "back\t← Quay lại menu chính"
+CLASS_PICKER_HEADER_ADD = (
+    "Chọn lớp hoặc thêm lớp mới (tự động quét lớp mới mỗi 3 giây khi bạn chép file điểm vào input/):"
+)
+CLASS_PICKER_PREVIEWS = {
+    "add_class": (
+        "Thêm lớp mới vào thư mục input/\n\n"
+        "Mục đích:\n"
+        "  Tạo nhanh thư mục lớp mới kèm thư mục con output_example/ và file\n"
+        "  HUONG_DAN.txt (từ class_example), sau đó mở thẳng bằng Explorer / File Manager.\n\n"
+        "Các bước thực hiện:\n"
+        "  1. Nhập tên lớp (chỉ chữ cái không dấu & số, vd: phcnk3 -> PHCNK3).\n"
+        "  2. Nhấn Enter để mở ngay thư mục lớp vừa tạo.\n"
+        "  3. Chép thẳng file Excel (.xlsx) chứa dữ liệu điểm vào thư mục lớp\n"
+        "     (KHÔNG bỏ vào thư mục con).\n"
+        "  4. Chép file báo cáo mẫu (.xlsx) vào thư mục con output_example/ (nếu có).\n"
+        "  5. Quay lại menu A-Z hoặc 1. import — lớp mới sẽ tự hiện trong danh sách."
+    ),
+    "back": "Quay lại menu chính (tương đương nhấn phím Esc).",
+}
+ADD_CLASS_INPUT_PROMPT = "Nhập tên lớp mới (chỉ chữ cái không dấu & số, vd PHCNK3): "
+ADD_CLASS_INVALID_NAME = (
+    "Tên lớp không hợp lệ ('{value}'). Chỉ nhập chữ cái không dấu (A-Z) và chữ số (0-9), "
+    "không khoảng trắng hay ký tự đặc biệt, và không dùng tên 'class_example'."
+)
+ADD_CLASS_CREATED = "[Thêm lớp] Đã tạo sẵn thư mục lớp '{class_key}' tại: {path}"
+ADD_CLASS_ALREADY_EXISTS = "[Thêm lớp] Thư mục lớp '{class_key}' đã tồn tại tại: {path}"
+ADD_CLASS_OPEN_CONFIRM = "Mở thư mục '{path}' ngay để chép file bảng điểm vào?"
+EXPORT_OPEN_FOLDER_CONFIRM = "Đã xuất báo cáo vào '{path}'. Mở thư mục chứa báo cáo ngay?"
+OPEN_FOLDER_FALLBACK = "  [Ghi chú] Không thể tự mở trình quản lý tệp trên môi trường này. Đường dẫn thư mục: {path}"

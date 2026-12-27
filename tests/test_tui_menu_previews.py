@@ -80,7 +80,7 @@ def test_interactive_main_menu_and_export_mode_pass_preview_cmd(tmp_path: Path) 
     )
 
     seen_previews: list[str | None] = []
-    answers = iter(["export\t", "TEST1", "values\t"])
+    answers = iter(["export\t", "TEST1", "values\t", "exit\t"])
 
     def fake_fzf(_items: list[str], **kwargs) -> str:
         seen_previews.append(kwargs.get("preview_cmd"))
@@ -92,7 +92,7 @@ def test_interactive_main_menu_and_export_mode_pass_preview_cmd(tmp_path: Path) 
         rc = _run_interactive_menu(tmp_path)
 
     assert rc == 0
-    assert len(seen_previews) == 3
+    assert len(seen_previews) == 4
     assert seen_previews[0] is not None and "MENU_PREVIEWS" in seen_previews[0]
     assert seen_previews[2] is not None and "EXPORT_MODE_PREVIEWS" in seen_previews[2]
 

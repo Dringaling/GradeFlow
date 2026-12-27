@@ -151,6 +151,7 @@ def test_clean_install_sandbox_runs_on_available_real_inputs() -> None:
 
             for mode, out_path in (("values", out_values), ("formula", out_formula)):
                 assert out_path.is_file()
+                assert out_path.parent == sb / "output" / class_key
                 wb = load_workbook(out_path, data_only=False)
                 try:
                     ws = wb.active

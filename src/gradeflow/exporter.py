@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -19,6 +20,9 @@ from gradeflow.config import OutputConfig
 from gradeflow.errors import ExportError
 from gradeflow.messages import common as common_messages
 from gradeflow.messages import exporter as exporter_messages
+from gradeflow.parsers import is_temp_office_file
+
+STRAY_OUTPUT_PATTERN = re.compile(r"^([A-Za-z0-9_-]+)_(\d{8})_(\d+)\.xlsx$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -121,6 +125,71 @@ def _try_libreoffice_recalc(file_path: Path) -> str | None:
     return None
 
 
+def migrate_stray_output_files(
+    output_dir: Path,
+    *,
+    active_class_key: str | None = None,
+    explicit_filename: str = "",
+) -> list[tuple[Path, Path]]:
+    """Move misplaced .xlsx export files sitting at root output_dir into output_dir/<class_key>/.
+
+    Moves all files matching `<CLASS>_YYYYMMDD_NN.xlsx` (for any class) plus any file matching
+    active_class_key prefix or explicit_filename. Never overwrites existing destination files:
+    auto-increments the counter or appends `_oldN` if a filename collision occurs.
+    """
+    if not output_dir.is_dir():
+        return []
+
+    moved: list[tuple[Path, Path]] = []
+    explicit_clean = explicit_filename.strip()
+
+    for entry in sorted(output_dir.iterdir(), key=lambda p: p.name):
+        if not entry.is_file() or entry.suffix.lower() != ".xlsx" or is_temp_office_file(entry):
+            continue
+
+        match = STRAY_OUTPUT_PATTERN.match(entry.name)
+        target_class: str | None = None
+        if match:
+            target_class = match.group(1)
+        elif active_class_key and (
+            (explicit_clean and entry.name == explicit_clean)
+            or entry.name.startswith(f"{active_class_key}_")
+        ):
+            target_class = active_class_key
+
+        if not target_class:
+            continue
+
+        dest_dir = output_dir / target_class
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest_path = dest_dir / entry.name
+
+        if dest_path.exists():
+            if match:
+                cls_part, date_part, count_str = match.group(1), match.group(2), match.group(3)
+                width = max(2, len(count_str))
+                count = int(count_str) + 1
+                while True:
+                    candidate = dest_dir / f"{cls_part}_{date_part}_{count:0{width}d}.xlsx"
+                    if not candidate.exists():
+                        dest_path = candidate
+                        break
+                    count += 1
+            else:
+                suffix_idx = 1
+                while True:
+                    candidate = dest_dir / f"{entry.stem}_old{suffix_idx}{entry.suffix}"
+                    if not candidate.exists():
+                        dest_path = candidate
+                        break
+                    suffix_idx += 1
+
+        shutil.move(str(entry), str(dest_path))
+        moved.append((entry, dest_path))
+
+    return moved
+
+
 def export_class_report(
     report: ClassReport,
     template_path: Path,
@@ -163,8 +232,18 @@ def export_class_report(
         raise ExportError(exporter_messages.TEMPLATE_NOT_FOUND.format(path=template_path))
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    target_path = resolve_output_filename(
+    moved_files = migrate_stray_output_files(
         output_dir,
+        active_class_key=class_cfg.class_key,
+        explicit_filename=class_cfg.output_filename,
+    )
+    for src_path, dst_path in moved_files:
+        print(f"  [Gom file xuất cũ] Đã chuyển '{src_path.name}' -> '{dst_path}'.")
+
+    class_output_dir = output_dir / class_cfg.class_key
+    class_output_dir.mkdir(parents=True, exist_ok=True)
+    target_path = resolve_output_filename(
+        class_output_dir,
         output_cfg,
         class_cfg.class_key,
         explicit_filename=class_cfg.output_filename,

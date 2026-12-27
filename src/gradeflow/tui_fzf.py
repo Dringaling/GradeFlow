@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import os
 from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
+import threading
 
 from gradeflow.errors import CliDependencyError, UserCancelledError
 from gradeflow.messages import cli as cli_messages
@@ -99,26 +102,15 @@ def build_themed_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def fzf_select_one(
+def _build_fzf_select_one_cmd(
+    fzf_bin: Path,
     items: list[str],
     *,
-    prompt: str = "> ",
-    header: str | None = None,
-    preview_cmd: str | None = None,
-    root_dir: Path | None = None,
-) -> str:
-    """Display a single-select fzf picker styled with SLS08 colors.
-
-    Input:
-        items: Choice lines displayed to the user.
-        prompt: Input prompt string.
-        header: Optional header line.
-        preview_cmd: Optional shell preview expression.
-        root_dir: Optional GradeFlow root for vendor binary lookup.
-    Output:
-        Selected line string. Raises UserCancelledError on Esc/Ctrl-C.
-    """
-    fzf_bin = resolve_binary_path("fzf", root_dir=root_dir)
+    prompt: str,
+    header: str | None,
+    preview_cmd: str | None,
+) -> list[str]:
+    """Construct the fzf CLI argument list for single-select pickers."""
     cmd = [
         str(fzf_bin),
         "--prompt",
@@ -143,6 +135,36 @@ def fzf_select_one(
     cmd.extend(["--header", full_header])
     if preview_cmd:
         cmd.extend(["--preview", preview_cmd, "--preview-window=right:52%:wrap"])
+    return cmd
+
+
+def fzf_select_one(
+    items: list[str],
+    *,
+    prompt: str = "> ",
+    header: str | None = None,
+    preview_cmd: str | None = None,
+    root_dir: Path | None = None,
+) -> str:
+    """Display a single-select fzf picker styled with SLS08 colors.
+
+    Input:
+        items: Choice lines displayed to the user.
+        prompt: Input prompt string.
+        header: Optional header line.
+        preview_cmd: Optional shell preview expression.
+        root_dir: Optional GradeFlow root for vendor binary lookup.
+    Output:
+        Selected line string. Raises UserCancelledError on Esc/Ctrl-C.
+    """
+    fzf_bin = resolve_binary_path("fzf", root_dir=root_dir)
+    cmd = _build_fzf_select_one_cmd(
+        fzf_bin,
+        items,
+        prompt=prompt,
+        header=header,
+        preview_cmd=preview_cmd,
+    )
 
     result = subprocess.run(
         cmd,
@@ -157,6 +179,94 @@ def fzf_select_one(
     if result.returncode != 0:
         raise UserCancelledError()
     return result.stdout.strip()
+
+
+def fzf_select_one_live(
+    initial_items: list[str],
+    poll_items: Callable[[], list[str]],
+    *,
+    poll_interval: float = 3.0,
+    prompt: str = "> ",
+    header: str | None = None,
+    preview_cmd: str | None = None,
+    root_dir: Path | None = None,
+) -> str:
+    """Display a single-select fzf picker that streams newly appearing items every poll_interval seconds."""
+    fzf_bin = resolve_binary_path("fzf", root_dir=root_dir)
+    cmd = _build_fzf_select_one_cmd(
+        fzf_bin,
+        initial_items,
+        prompt=prompt,
+        header=header,
+        preview_cmd=preview_cmd,
+    )
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=build_themed_env(),
+    )
+    sent_items: set[str] = set()
+    stop_event = threading.Event()
+    write_lock = threading.Lock()
+
+    def _write_lines(lines: list[str]) -> bool:
+        if proc.stdin is None:
+            return False
+        with write_lock:
+            for line in lines:
+                if line in sent_items:
+                    continue
+                try:
+                    proc.stdin.write(f"{line}\n")
+                    sent_items.add(line)
+                except (BrokenPipeError, OSError, ValueError):
+                    return False
+            try:
+                proc.stdin.flush()
+            except (BrokenPipeError, OSError, ValueError):
+                return False
+        return True
+
+    _write_lines(initial_items)
+
+    def _poller() -> None:
+        while not stop_event.wait(poll_interval):
+            if proc.poll() is not None:
+                return
+            try:
+                latest = poll_items()
+            except Exception:
+                continue
+            new_lines = [item for item in latest if item not in sent_items]
+            if new_lines and not _write_lines(new_lines):
+                return
+
+    thread = threading.Thread(target=_poller, daemon=True)
+    thread.start()
+    try:
+        returncode = proc.wait()
+    finally:
+        stop_event.set()
+        thread.join(timeout=1.0)
+        if proc.stdin is not None:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+
+    selected = proc.stdout.read().strip() if proc.stdout is not None else ""
+    if proc.stdout is not None:
+        try:
+            proc.stdout.close()
+        except OSError:
+            pass
+    if returncode != 0:
+        raise UserCancelledError()
+    return selected
 
 
 def fzf_select_multi(
@@ -204,24 +314,67 @@ def fzf_select_multi(
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
 
-def gum_confirm(prompt: str, *, root_dir: Path | None = None) -> bool:
+def gum_confirm(
+    prompt: str,
+    *,
+    default: bool = True,
+    root_dir: Path | None = None,
+) -> bool:
     """Ask a YES/NO confirmation prompt via gum confirm.
 
     Input:
         prompt: Vietnamese question text.
+        default: Default selection (True = Có, False = Không).
         root_dir: Optional GradeFlow root for vendor binary lookup.
     Output:
         True for Yes, False for No. Raises UserCancelledError on Ctrl-C (130).
     """
     gum_bin = resolve_binary_path("gum", root_dir=root_dir)
+    default_flag = "--default=true" if default else "--default=false"
     result = subprocess.run(
-        [str(gum_bin), "confirm", "--affirmative", "Có", "--negative", "Không", prompt],
+        [str(gum_bin), "confirm", default_flag, "--affirmative", "Có", "--negative", "Không", prompt],
         env=build_themed_env(),
         check=False,
     )
     if result.returncode == 130:
         raise UserCancelledError()
     return result.returncode == 0
+
+
+def open_directory_in_file_manager(path: Path) -> bool:
+    """Open a local directory in the OS file manager (Windows Explorer / macOS Finder / Linux xdg-open).
+
+    Returns True when the launch command was dispatched successfully, False if unavailable or failed.
+    """
+    target = str(path.resolve())
+    try:
+        if sys.platform == "win32":
+            startfile = getattr(os, "startfile", None)
+            if callable(startfile):
+                startfile(target)
+                return True
+            subprocess.Popen(["explorer", target])
+            return True
+        if sys.platform == "darwin":
+            subprocess.Popen(
+                ["open", target],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return True
+        opener = shutil.which("xdg-open")
+        if not opener:
+            return False
+        subprocess.Popen(
+            [opener, target],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return True
+    except OSError:
+        return False
 
 
 def gum_choose(
