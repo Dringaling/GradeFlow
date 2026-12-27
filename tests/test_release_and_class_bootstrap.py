@@ -48,8 +48,8 @@ def _write_score_sheet(path: Path, *, object_code: str, official_name: str, pass
     return path
 
 
-def test_release_sh_auto_bumps_pyproject_and_uv_lock_before_test_and_tag(tmp_path: Path) -> None:
-    """release.sh bumps pyproject.toml and uv.lock to match TAG and commits them before make test/tag."""
+def test_release_sh_runs_test_before_bumping_and_committing_version(tmp_path: Path) -> None:
+    """release.sh runs make test FIRST, then bumps pyproject.toml/uv.lock, commits, and tags."""
     fake_repo = tmp_path / "repo"
     (fake_repo / "scripts").mkdir(parents=True)
     release_script = fake_repo / "scripts" / "release.sh"
@@ -110,8 +110,56 @@ exit 0
     assert "git add pyproject.toml uv.lock" in lines
     expected_commit = f"git commit -m chores: bump release version {next_ver}"
     assert expected_commit in lines
-    assert lines.index(expected_commit) < lines.index("make test")
-    assert lines.index("make test") < lines.index(f"git tag -a {next_tag} -m Release {next_tag}")
+    assert lines.index("make test") < lines.index("uv lock --check")
+    assert lines.index("make test") < lines.index(expected_commit)
+    assert lines.index(expected_commit) < lines.index(f"git tag -a {next_tag} -m Release {next_tag}")
+
+
+def test_release_sh_does_not_bump_or_commit_when_tests_fail(tmp_path: Path) -> None:
+    """When make test fails, release.sh aborts without mutating pyproject.toml, committing, or tagging."""
+    fake_repo = tmp_path / "repo"
+    (fake_repo / "scripts").mkdir(parents=True)
+    release_script = fake_repo / "scripts" / "release.sh"
+    release_script.write_text((REPO_ROOT / "scripts" / "release.sh").read_text(encoding="utf-8"), encoding="utf-8")
+    release_script.chmod(0o755)
+    pyproject_path = fake_repo / "pyproject.toml"
+    pyproject_path.write_text('[project]\nname = "gradeflow"\nversion = "0.1.0"\n', encoding="utf-8")
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(parents=True)
+    log_file = tmp_path / "release.log"
+
+    git_stub = fake_bin / "git"
+    git_stub.write_text(
+        f"""#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1" = "status" ]; then exit 0; fi
+if [ "$1" = "rev-parse" ]; then exit 1; fi
+printf 'git %s\\n' "$*" >> '{log_file}'
+""",
+        encoding="utf-8",
+    )
+    git_stub.chmod(0o755)
+
+    make_stub = fake_bin / "make"
+    make_stub.write_text(
+        f"#!/usr/bin/env bash\nprintf 'make %s\\n' \"$*\" >> '{log_file}'\nexit 1\n",
+        encoding="utf-8",
+    )
+    make_stub.chmod(0o755)
+
+    env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
+    res = subprocess.run(
+        ["bash", str(release_script), "v0.1.1"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode != 0
+    # pyproject.toml must remain untouched at 0.1.0 and no commit/tag may be created.
+    assert tomllib.loads(pyproject_path.read_text(encoding="utf-8"))["project"]["version"] == "0.1.0"
+    lines = log_file.read_text(encoding="utf-8").splitlines()
+    assert lines == ["make test"]
 
 
 def test_handle_import_auto_creates_missing_class_config_and_preserves_existing(tmp_path: Path) -> None:

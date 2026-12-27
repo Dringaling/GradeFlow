@@ -38,10 +38,23 @@ if [ -n "$(git status --porcelain)" ]; then
     exit 1
 fi
 
+TAG_EXISTS_LOCAL=0
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+    if [ "$FORCE" -ne 1 ]; then
+        echo "[Lỗi] Tag '$TAG' đã tồn tại cục bộ. Dùng FORCE=1 (hoặc --force) nếu muốn ghi đè." >&2
+        exit 1
+    fi
+    TAG_EXISTS_LOCAL=1
+fi
+
+echo "[1/5] Chạy bộ kiểm thử (make test) trước khi nâng phiên bản..."
+make test
+
 EXPECTED_VERSION="${TAG#v}"
 PYPROJECT_VERSION="$(python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text("utf-8"))["project"]["version"])')"
 RELEASE_BUMPED=0
 
+echo "[2/5] Đồng bộ phiên bản '$EXPECTED_VERSION' (nếu cần)..."
 if [ "$PYPROJECT_VERSION" != "$EXPECTED_VERSION" ]; then
     echo "[Sync] Nâng version trong pyproject.toml: '$PYPROJECT_VERSION' -> '$EXPECTED_VERSION'..."
     python3 -c '
@@ -68,31 +81,23 @@ if [ "$RELEASE_BUMPED" -eq 1 ]; then
     git commit -m "chores: bump release version $EXPECTED_VERSION"
 fi
 
-if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null 2>&1; then
-    if [ "$FORCE" -eq 1 ]; then
-        echo "[Force] Xóa tag cục bộ '$TAG'..."
-        git tag -d "$TAG"
-    else
-        echo "[Lỗi] Tag '$TAG' đã tồn tại cục bộ. Dùng FORCE=1 (hoặc --force) nếu muốn ghi đè." >&2
-        exit 1
-    fi
+if [ "$TAG_EXISTS_LOCAL" -eq 1 ] && [ "$FORCE" -eq 1 ]; then
+    echo "[Force] Xóa tag cục bộ '$TAG'..."
+    git tag -d "$TAG"
 fi
-
-echo "[1/4] Chạy bộ kiểm thử (make test)..."
-make test
 
 if [ "$FORCE" -eq 1 ]; then
     echo "[Force] Xóa tag '$TAG' trên origin (nếu có)..."
     git push origin ":refs/tags/$TAG" || true
 fi
 
-echo "[2/4] Tạo annotated tag '$TAG'..."
+echo "[3/5] Tạo annotated tag '$TAG'..."
 git tag -a "$TAG" -m "Release $TAG"
 
-echo "[3/4] Đẩy commit hiện tại lên origin..."
+echo "[4/5] Đẩy commit hiện tại lên origin..."
 git push origin HEAD
 
-echo "[4/4] Đẩy tag '$TAG' lên origin để kích hoạt GitHub Actions release..."
+echo "[5/5] Đẩy tag '$TAG' lên origin để kích hoạt GitHub Actions release..."
 git push origin "$TAG"
 
 echo "[Hoàn tất] Đã phát hành tag '$TAG'."
