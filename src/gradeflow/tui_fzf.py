@@ -119,19 +119,28 @@ def fzf_select_one(
         Selected line string. Raises UserCancelledError on Esc/Ctrl-C.
     """
     fzf_bin = resolve_binary_path("fzf", root_dir=root_dir)
-    height = "~18" if preview_cmd else "~14"
     cmd = [
         str(fzf_bin),
         "--prompt",
         prompt,
         "--layout=reverse",
         "--border=rounded",
-        f"--height={height}",
     ]
+    if preview_cmd:
+        cmd.extend(
+            [
+                "--height=~85%",
+                "--min-height=22",
+                "--bind=alt-up:preview-up,alt-down:preview-down",
+            ]
+        )
+    else:
+        cmd.append("--height=~14")
     if items and all("\t" in item for item in items):
         cmd.extend(["--delimiter", "\t", "--with-nth", "2.."])
-    if header:
-        cmd.extend(["--header", header])
+    hint = cli_messages.FZF_HINT_WITH_PREVIEW if preview_cmd else cli_messages.FZF_HINT_BASIC
+    full_header = f"{header}\n{hint}" if header else hint
+    cmd.extend(["--header", full_header])
     if preview_cmd:
         cmd.extend(["--preview", preview_cmd, "--preview-window=right:52%:wrap"])
 
@@ -241,7 +250,7 @@ def gum_choose(
         text=True,
         encoding="utf-8",
         errors="replace",
-        capture_output=True,
+        stdout=subprocess.PIPE,
         env=build_themed_env(),
         check=False,
     )
@@ -270,7 +279,7 @@ def gum_input(prompt: str, *, placeholder: str = "", root_dir: Path | None = Non
         text=True,
         encoding="utf-8",
         errors="replace",
-        capture_output=True,
+        stdout=subprocess.PIPE,
         env=build_themed_env(),
         check=False,
     )

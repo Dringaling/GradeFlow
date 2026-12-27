@@ -126,6 +126,19 @@ def _resolve_credits(
     return None
 
 
+def _semester_has_graded_gpa_course(
+    course_codes: list[str],
+    course_credits: dict[str, Decimal | None],
+    graded_courses: set[str],
+) -> bool:
+    """Return True when at least one GPA-counted course in the semester has imported grades."""
+    for code in course_codes:
+        credits = course_credits.get(code)
+        if credits is not None and credits > 0 and code in graded_courses:
+            return True
+    return False
+
+
 def _compute_gpa(
     course_codes: list[str],
     course_cells: dict[str, CalculatedCourseCell],
@@ -367,14 +380,30 @@ def calculate_class_report(
                 final_value=final_value,
             )
 
-        hk1_gpa = _compute_gpa(
-            class_config.hk1, cells, course_credits, gpa_cfg, graded_courses=graded_courses
+        hk1_active = _semester_has_graded_gpa_course(
+            class_config.hk1, course_credits, graded_courses
         )
-        hk2_gpa = _compute_gpa(
-            class_config.hk2, cells, course_credits, gpa_cfg, graded_courses=graded_courses
+        hk2_active = _semester_has_graded_gpa_course(
+            class_config.hk2, course_credits, graded_courses
         )
-        year_gpa = _compute_gpa(
-            [*class_config.hk1, *class_config.hk2], cells, course_credits, gpa_cfg, graded_courses=graded_courses
+        hk1_gpa = (
+            _compute_gpa(class_config.hk1, cells, course_credits, gpa_cfg, graded_courses=graded_courses)
+            if hk1_active
+            else None
+        )
+        hk2_gpa = (
+            _compute_gpa(class_config.hk2, cells, course_credits, gpa_cfg, graded_courses=graded_courses)
+            if hk2_active
+            else None
+        )
+        active_year_courses = [
+            *(class_config.hk1 if hk1_active else []),
+            *(class_config.hk2 if hk2_active else []),
+        ]
+        year_gpa = (
+            _compute_gpa(active_year_courses, cells, course_credits, gpa_cfg, graded_courses=graded_courses)
+            if active_year_courses
+            else None
         )
 
         calculated_students.append(

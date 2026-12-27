@@ -325,6 +325,24 @@ def export_class_report(
         sheet.cell(5, sum_hk2_col, _decimal_to_excel_number(report.hk2_credits))
         sheet.cell(5, sum_year_col, _decimal_to_excel_number(report.year_credits))
 
+    effective_graded_courses = set(report.graded_courses)
+    for stu_row in report.students:
+        for c_code, cell in stu_row.course_cells.items():
+            if cell.final_value is not None or cell.history_text:
+                effective_graded_courses.add(c_code)
+
+    def _has_graded_gpa_course(term_codes: list[str]) -> bool:
+        return any(
+            c in effective_graded_courses
+            and report.course_types.get(c) != "pass_fail"
+            and report.course_credits.get(c) is not None
+            and report.course_credits[c] > 0
+            for c in term_codes
+        )
+
+    hk1_active = _has_graded_gpa_course(class_cfg.hk1)
+    hk2_active = _has_graded_gpa_course(class_cfg.hk2)
+
     for idx, stu in enumerate(report.students, start=1):
         row_num = 5 + idx
         base_values = [idx, stu.student_id, stu.full_name, stu.group_no, stu.class_label, stu.dob]
@@ -375,7 +393,7 @@ def export_class_report(
                         f"{get_column_letter(course_columns[c][1])}5"
                         for c in term_codes
                         if (
-                            c in report.graded_courses
+                            c in effective_graded_courses
                             and c in course_columns
                             and report.course_types.get(c) != "pass_fail"
                         )
@@ -390,13 +408,28 @@ def export_class_report(
                     return f'=IFERROR(SUMPRODUCT({score_rng},{credit_rng})/{denom_expr},"")'
                 return f'=IFERROR(SUMPRODUCT({score_rng},{credit_rng})/{sum_letter}5,"")'
 
-            hk1_val = _build_gpa_formula(hk1_start_col, hk1_end_col, hk1_sum_letter, class_cfg.hk1)
-            hk2_val = _build_gpa_formula(hk2_start_col, hk2_end_col, hk2_sum_letter, class_cfg.hk2)
-            year_start = hk1_start_col if hk1_start_col is not None else hk2_start_col
-            year_end = hk2_end_col if hk2_end_col is not None else hk1_end_col
-            year_val = _build_gpa_formula(
-                year_start, year_end, year_sum_letter, [*class_cfg.hk1, *class_cfg.hk2]
+            hk1_val = (
+                _build_gpa_formula(hk1_start_col, hk1_end_col, hk1_sum_letter, class_cfg.hk1)
+                if hk1_active
+                else ""
             )
+            hk2_val = (
+                _build_gpa_formula(hk2_start_col, hk2_end_col, hk2_sum_letter, class_cfg.hk2)
+                if hk2_active
+                else ""
+            )
+            if hk1_active and hk2_active:
+                year_start = hk1_start_col if hk1_start_col is not None else hk2_start_col
+                year_end = hk2_end_col if hk2_end_col is not None else hk1_end_col
+                year_val = _build_gpa_formula(
+                    year_start, year_end, year_sum_letter, [*class_cfg.hk1, *class_cfg.hk2]
+                )
+            elif hk1_active:
+                year_val = _build_gpa_formula(hk1_start_col, hk1_end_col, hk1_sum_letter, class_cfg.hk1)
+            elif hk2_active:
+                year_val = _build_gpa_formula(hk2_start_col, hk2_end_col, hk2_sum_letter, class_cfg.hk2)
+            else:
+                year_val = ""
         else:
             hk1_val = float(stu.hk1_gpa) if stu.hk1_gpa is not None else None
             hk2_val = float(stu.hk2_gpa) if stu.hk2_gpa is not None else None

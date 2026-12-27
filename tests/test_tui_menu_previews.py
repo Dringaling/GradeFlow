@@ -52,7 +52,7 @@ def test_all_previews_have_structured_vietnamese_content_and_synthetic_examples(
 
 
 def test_fzf_uses_wider_taller_layout_when_preview_enabled(tmp_path: Path) -> None:
-    """fzf_select_one uses height=~18 and right:52%:wrap only when preview_cmd is provided."""
+    """fzf_select_one uses height=~85%, min-height=22, and right:52%:wrap only when preview_cmd is provided."""
     fake_res = MagicMock(returncode=0, stdout="import\t1. Nạp\n")
     with patch("gradeflow.tui_fzf.resolve_binary_path", return_value=tmp_path / "fzf"), patch(
         "gradeflow.tui_fzf.subprocess.run", return_value=fake_res
@@ -64,7 +64,8 @@ def test_fzf_uses_wider_taller_layout_when_preview_enabled(tmp_path: Path) -> No
 
         fzf_select_one(["a"], preview_cmd="echo ok", root_dir=tmp_path)
         cmd_with_preview = mock_run.call_args[0][0]
-        assert "--height=~18" in cmd_with_preview
+        assert "--height=~85%" in cmd_with_preview
+        assert "--min-height=22" in cmd_with_preview
         assert "--preview-window=right:52%:wrap" in cmd_with_preview
 
 

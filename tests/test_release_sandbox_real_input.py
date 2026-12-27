@@ -136,13 +136,25 @@ def test_clean_install_sandbox_runs_on_available_real_inputs() -> None:
 
             out_formula = handle_export(class_key=class_key, mode_override="formula", root_dir=sb)
 
-            for out_path in (out_values, out_formula):
+            for mode, out_path in (("values", out_values), ("formula", out_formula)):
                 assert out_path.is_file()
                 wb = load_workbook(out_path, data_only=False)
                 try:
                     ws = wb.active
                     assert ws.max_row >= 6
                     assert ws.cell(4, 2).value is not None
+                    # Verify empty HK2 semester never drags down Year GPA compared to HK1 GPA.
+                    sum_year_col = ws.max_column
+                    sum_hk2_col = sum_year_col - 1
+                    sum_hk1_col = sum_year_col - 2
+                    for r in range(6, ws.max_row + 1):
+                        hk1_val = ws.cell(r, sum_hk1_col).value
+                        hk2_val = ws.cell(r, sum_hk2_col).value
+                        year_val = ws.cell(r, sum_year_col).value
+                        if hk2_val in (None, ""):
+                            assert year_val == hk1_val, (
+                                f"{class_key} ({mode}) row {r}: year={year_val!r} != hk1={hk1_val!r}"
+                            )
                 finally:
                     wb.close()
 
