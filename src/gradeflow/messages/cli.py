@@ -16,6 +16,14 @@ NO_SCORE_SHEETS_FOUND = "Không tìm thấy file bảng điểm .xlsx nào trong
 FZF_HINT_WITH_PREVIEW = "↑/↓: chọn lệnh • Enter: thực hiện • Alt+↑/↓: đọc mô tả • Esc: quay lại"
 FZF_HINT_BASIC = "↑/↓: chọn lệnh • Enter: thực hiện • Esc: quay lại"
 FZF_HINT_MULTI = "Tab: chọn/hủy chọn (lưu đúng thứ tự chọn) • ↑/↓: di chuyển • Enter: lưu kết quả • Esc: hủy (không lưu)"
+FZF_HINT_MULTI_WITH_PREVIEW = (
+    "Tab: chọn/hủy chọn (lưu đúng thứ tự chọn) • ↑/↓: di chuyển • Alt+↑/↓: đọc mô tả • Enter: lưu • Esc: hủy"
+)
+COURSE_TYPE_SHORT_NUMERIC = "Điểm số (TBC)"
+COURSE_TYPE_SHORT_PASS_FAIL = "Đạt/KĐ"
+CURRICULUM_TABLE_HEADERS = ("Tên môn", "Mã môn", "Loại điểm")
+COURSES_TABLE_HEADERS = ("Tên môn", "Mã môn", "Loại điểm", "ĐVHT", "Ngưỡng Đạt")
+COURSES_BACK_PREVIEW = "Quay lại menu chính (tương đương nhấn phím Esc)."
 MENU_TITLE = "Chọn thao tác GradeFlow:"
 MENU_ALL = "all\t[A-Z] Chạy trọn bộ (import → trích ĐVHT → kiểm tra → xuất file)"
 MENU_IMPORT = "import\t1. Nạp bảng điểm học phần vào SQLite"

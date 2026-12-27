@@ -52,6 +52,10 @@ from gradeflow.parsers.output_example import (
 from gradeflow.parsers.roster import parse_roster
 from gradeflow.parsers.score_sheet import parse_score_sheet
 from gradeflow.tui_fzf import (
+    build_inline_preview_cmd,
+    encode_fzf_preview,
+    format_aligned_columns,
+    format_aligned_row,
     fzf_select_one,
     fzf_select_one_live,
     fzf_select_multi,
@@ -1065,29 +1069,57 @@ def handle_courses(
 
     while True:
         catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
-        list_items: list[str] = []
         name_by_code: dict[str, str] = {}
+        table_rows: list[tuple[str, str, str, str, str]] = []
+        preview_payloads: list[str] = []
+        ordered_course_codes: list[str] = []
         for code, display_name in class_courses:
             name_by_code[code] = display_name
+            ordered_course_codes.append(code)
             entry = catalog.get(code)
             cur_type = entry.score_type if entry else "numeric"
             cur_thr = entry.pass_threshold if entry else None
             cur_cr = entry.credits if entry else None
             cur_alias = entry.output_alias if entry else None
             shown_name = cur_alias or display_name
-            short_type = "numeric (tính TBC)" if cur_type == "numeric" else "pass_fail (Đ/KĐ)"
+            official_full = (entry.official_name if entry and entry.official_name else display_name)
+            short_type = (
+                cli_messages.COURSE_TYPE_SHORT_PASS_FAIL
+                if cur_type == "pass_fail"
+                else cli_messages.COURSE_TYPE_SHORT_NUMERIC
+            )
             thr_str = _format_threshold_label(cur_thr, default_threshold)
             cr_str = _format_credits_label(cur_cr)
-            list_items.append(
-                f"{code}\t{shown_name} | {short_type} | ĐVHT: {cr_str} | Đạt >= {thr_str}"
+            table_rows.append((shown_name, code, short_type, cr_str, thr_str))
+            alias_label = _format_output_alias_label(cur_alias, official_full)
+            full_type_label = cli_messages.COURSES_SCORE_TYPE_LABELS.get(cur_type, cur_type)
+            preview_payloads.append(
+                encode_fzf_preview(
+                    f"Tên gốc   : {official_full}\n"
+                    f"Tên đầu ra: {alias_label}  |  Mã môn: {code}\n"
+                    f"Loại điểm : {full_type_label}\n"
+                    f"Số ĐVHT   : {cr_str}  |  Ngưỡng Đạt: {thr_str}"
+                )
             )
-        list_items.append(cli_messages.COURSES_BACK_TO_MAIN)
+        aligned_rows = format_aligned_columns(table_rows, COURSES_LIST_WIDTHS)
+        list_items = [
+            f"{code}\t{aligned}\t{preview}"
+            for code, aligned, preview in zip(ordered_course_codes, aligned_rows, preview_payloads)
+        ]
+        list_items.append(
+            f"{cli_messages.COURSES_BACK_TO_MAIN}\t{encode_fzf_preview(cli_messages.COURSES_BACK_PREVIEW)}"
+        )
+        courses_col_header = format_aligned_row(cli_messages.COURSES_TABLE_HEADERS, COURSES_LIST_WIDTHS)
 
         try:
             picked_line = fzf_select_one(
                 list_items,
                 prompt="Chọn môn > ",
                 header=cli_messages.COURSES_LIST_HEADER.format(class_key=class_key),
+                column_header=courses_col_header,
+                preview_cmd=build_inline_preview_cmd(),
+                preview_window=COURSE_PREVIEW_WINDOW,
+                tall=True,
                 root_dir=base_dir,
             )
         except UserCancelledError:
@@ -1231,6 +1263,11 @@ def handle_courses(
                 _print_course_updated(updated, default_threshold)
 
 
+COURSES_LIST_WIDTHS = (36, 10, 13, 9, 18)
+CURRICULUM_PICKER_WIDTHS = (44, 10, 13)
+COURSE_PREVIEW_WINDOW = "down:6:wrap"
+
+
 def _format_curriculum_confirm_table(
     semester_num: int,
     codes: list[str],
@@ -1243,13 +1280,10 @@ def _format_curriculum_confirm_table(
     if not codes:
         lines.append("  (Trống — không có môn nào)")
         return "\n".join(lines)
-    for code in codes:
-        raw_name = name_by_code.get(code, code).strip() or code
-        if len(raw_name) > name_width:
-            left_col = raw_name[: name_width - 1] + "…"
-        else:
-            left_col = raw_name.ljust(name_width)
-        lines.append(f"  {left_col}  {code}")
+    code_width = max(12, max(len(c) for c in codes))
+    rows = [(name_by_code.get(code, code).strip() or code, code) for code in codes]
+    for formatted in format_aligned_columns(rows, (name_width, code_width), sep="  "):
+        lines.append(f"  {formatted}")
     return "\n".join(lines)
 
 
@@ -1398,11 +1432,37 @@ def handle_curriculum(
             )
             continue
 
-        picker_items: list[str] = []
+        picker_rows: list[tuple[str, str, str]] = []
+        picker_previews: list[str] = []
+        current_scope_set = set(current_in_scope)
         for code in ordered_codes:
             full_name = name_by_code.get(code, code)
-            short_type = "Đ/KĐ" if type_by_code.get(code) == "pass_fail" else "điểm số"
-            picker_items.append(f"{code}\t{full_name}  [{code}] ({short_type})")
+            cur_type = type_by_code.get(code, "numeric")
+            short_type = (
+                cli_messages.COURSE_TYPE_SHORT_PASS_FAIL
+                if cur_type == "pass_fail"
+                else cli_messages.COURSE_TYPE_SHORT_NUMERIC
+            )
+            full_type_label = cli_messages.COURSES_SCORE_TYPE_LABELS.get(cur_type, cur_type)
+            status_label = f"Đang nằm trong HK{sem_num}" if code in current_scope_set else "Chưa gán học kỳ"
+            picker_rows.append((full_name, code, short_type))
+            picker_previews.append(
+                encode_fzf_preview(
+                    f"Tên đầy đủ: {full_name}\n"
+                    f"Mã môn    : {code}  |  Trạng thái: {status_label}\n"
+                    f"Loại điểm : {full_type_label}"
+                )
+            )
+
+        aligned_picker_rows = format_aligned_columns(picker_rows, CURRICULUM_PICKER_WIDTHS)
+        picker_items = [
+            f"{code}\t{aligned}\t{preview}"
+            for code, aligned, preview in zip(ordered_codes, aligned_picker_rows, picker_previews)
+        ]
+        curriculum_col_header = format_aligned_row(
+            cli_messages.CURRICULUM_TABLE_HEADERS,
+            CURRICULUM_PICKER_WIDTHS,
+        )
 
         preselected_indices = list(range(1, 1 + len(current_in_scope))) if current_in_scope else None
 
@@ -1415,8 +1475,11 @@ def handle_curriculum(
                     class_key=class_key,
                     other_semester=other_num,
                 ),
+                column_header=curriculum_col_header,
                 preselected_indices=preselected_indices,
                 tall=True,
+                preview_cmd=build_inline_preview_cmd(),
+                preview_window=COURSE_PREVIEW_WINDOW,
                 root_dir=base_dir,
             )
         except UserCancelledError:

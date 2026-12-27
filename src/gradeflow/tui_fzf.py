@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import base64
+from collections.abc import Callable, Sequence
 import os
 from pathlib import Path
 import platform
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import unicodedata
 
 from gradeflow.errors import CliDependencyError, UserCancelledError
 from gradeflow.messages import cli as cli_messages
@@ -102,13 +104,121 @@ def build_themed_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+def _display_width(text: str) -> int:
+    """Compute monospace terminal display width after NFC normalization."""
+    normalized = unicodedata.normalize("NFC", text)
+    width = 0
+    for ch in normalized:
+        if unicodedata.combining(ch):
+            continue
+        width += 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+    return width
+
+
+def _fit_cell(text: str, width: int, *, ellipsis: str = "…", pad: bool = True) -> str:
+    """Normalize, truncate with ellipsis when exceeding width, and right-pad to exact display width."""
+    cleaned = unicodedata.normalize("NFC", " ".join(str(text).split()))
+    if width <= 0:
+        return ""
+    if _display_width(cleaned) > width:
+        ell = unicodedata.normalize("NFC", ellipsis)
+        ell_w = _display_width(ell)
+        if ell_w >= width:
+            fitted = ell[:width]
+        else:
+            budget = width - ell_w
+            chars: list[str] = []
+            used = 0
+            for ch in cleaned:
+                ch_w = (
+                    0
+                    if unicodedata.combining(ch)
+                    else (2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1)
+                )
+                if used + ch_w > budget:
+                    break
+                chars.append(ch)
+                used += ch_w
+            fitted = "".join(chars).rstrip() + ell
+    else:
+        fitted = cleaned
+    if not pad:
+        return fitted
+    return fitted + (" " * max(0, width - _display_width(fitted)))
+
+
+def format_aligned_row(
+    cells: Sequence[str],
+    widths: Sequence[int],
+    *,
+    sep: str = " │ ",
+    ellipsis: str = "…",
+    pad_last: bool = False,
+) -> str:
+    """Format a single table row into fixed-width padded/truncated aligned columns."""
+    if len(cells) != len(widths):
+        raise ValueError(f"Column count mismatch: got {len(cells)} cells for {len(widths)} widths.")
+    if not cells:
+        return ""
+    last_idx = len(cells) - 1
+    fitted = [
+        _fit_cell(cell, width, ellipsis=ellipsis, pad=(pad_last or idx < last_idx))
+        for idx, (cell, width) in enumerate(zip(cells, widths))
+    ]
+    return sep.join(fitted)
+
+
+def format_aligned_columns(
+    rows: Sequence[Sequence[str]],
+    widths: Sequence[int],
+    *,
+    sep: str = " │ ",
+    ellipsis: str = "…",
+    pad_last: bool = False,
+) -> list[str]:
+    """Format multiple rows into fixed-width padded/truncated aligned columns."""
+    return [
+        format_aligned_row(row, widths, sep=sep, ellipsis=ellipsis, pad_last=pad_last)
+        for row in rows
+    ]
+
+
+def encode_fzf_preview(text: str) -> str:
+    """Encode arbitrary UTF-8 preview text into shell-safe ASCII base64 for fzf field 3."""
+    return base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii")
+
+
+def build_inline_preview_cmd() -> str:
+    """Build a cross-platform fzf --preview command decoding UTF-8 text from tab field 3."""
+    py = sys.executable.replace("\\", "/")
+    return (
+        f'"{py}" -c "import base64, sys; '
+        f"p=sys.argv[1].split(chr(9)); "
+        f"print(base64.urlsafe_b64decode(p[2]).decode(chr(117)+chr(116)+chr(102)+chr(45)+chr(56)) "
+        f'if len(p)>=3 and p[2] else (p[1] if len(p)>=2 else p[0]))" {{}}'
+    )
+
+
+def _append_tab_delimiter_flags(cmd: list[str], items: list[str]) -> None:
+    """Configure fzf delimiter/display fields for 2-field (key\\tlabel) or 3-field (key\\tlabel\\tpreview) rows."""
+    if not items or not all("\t" in item for item in items):
+        return
+    if all(item.count("\t") >= 2 for item in items):
+        cmd.extend(["--delimiter", "\t", "--with-nth", "2", "--nth", "1,2"])
+    else:
+        cmd.extend(["--delimiter", "\t", "--with-nth", "2.."])
+
+
 def _build_fzf_select_one_cmd(
     fzf_bin: Path,
     items: list[str],
     *,
     prompt: str,
     header: str | None,
+    column_header: str | None = None,
     preview_cmd: str | None,
+    preview_window: str = "right:52%:wrap",
+    tall: bool = False,
 ) -> list[str]:
     """Construct the fzf CLI argument list for single-select pickers."""
     cmd = [
@@ -126,15 +236,16 @@ def _build_fzf_select_one_cmd(
                 "--bind=alt-up:preview-up,alt-down:preview-down",
             ]
         )
+    elif tall:
+        cmd.extend(["--height=85%", "--min-height=22"])
     else:
         cmd.append("--height=~14")
-    if items and all("\t" in item for item in items):
-        cmd.extend(["--delimiter", "\t", "--with-nth", "2.."])
+    _append_tab_delimiter_flags(cmd, items)
     hint = cli_messages.FZF_HINT_WITH_PREVIEW if preview_cmd else cli_messages.FZF_HINT_BASIC
-    full_header = f"{header}\n{hint}" if header else hint
-    cmd.extend(["--header", full_header])
+    header_parts = [part for part in (header, hint, column_header) if part]
+    cmd.extend(["--header", "\n".join(header_parts)])
     if preview_cmd:
-        cmd.extend(["--preview", preview_cmd, "--preview-window=right:52%:wrap"])
+        cmd.extend(["--preview", preview_cmd, f"--preview-window={preview_window}"])
     return cmd
 
 
@@ -143,7 +254,10 @@ def fzf_select_one(
     *,
     prompt: str = "> ",
     header: str | None = None,
+    column_header: str | None = None,
     preview_cmd: str | None = None,
+    preview_window: str = "right:52%:wrap",
+    tall: bool = False,
     root_dir: Path | None = None,
 ) -> str:
     """Display a single-select fzf picker styled with SLS08 colors.
@@ -152,7 +266,10 @@ def fzf_select_one(
         items: Choice lines displayed to the user.
         prompt: Input prompt string.
         header: Optional header line.
+        column_header: Optional aligned column header line displayed right above items.
         preview_cmd: Optional shell preview expression.
+        preview_window: fzf --preview-window layout (default 'right:52%:wrap').
+        tall: Use tall 85% height even without preview when True.
         root_dir: Optional GradeFlow root for vendor binary lookup.
     Output:
         Selected line string. Raises UserCancelledError on Esc/Ctrl-C.
@@ -163,7 +280,10 @@ def fzf_select_one(
         items,
         prompt=prompt,
         header=header,
+        column_header=column_header,
         preview_cmd=preview_cmd,
+        preview_window=preview_window,
+        tall=tall,
     )
 
     result = subprocess.run(
@@ -274,8 +394,11 @@ def fzf_select_multi(
     *,
     prompt: str = "> ",
     header: str | None = None,
+    column_header: str | None = None,
     preselected_indices: list[int] | None = None,
     tall: bool = False,
+    preview_cmd: str | None = None,
+    preview_window: str = "right:52%:wrap",
     root_dir: Path | None = None,
 ) -> list[str]:
     """Display a multi-select fzf picker styled with SLS08 colors.
@@ -284,8 +407,11 @@ def fzf_select_multi(
         items: Choice lines displayed to the user.
         prompt: Input prompt string.
         header: Optional header line.
+        column_header: Optional aligned column header line displayed right above items.
         preselected_indices: Optional 1-indexed positions to pre-select on load in exact order.
         tall: Use tall 85% height when True (default False keeps compact ~14 height).
+        preview_cmd: Optional shell preview expression.
+        preview_window: fzf --preview-window layout (default 'right:52%:wrap').
         root_dir: Optional GradeFlow root for vendor binary lookup.
     Output:
         List of selected lines in exact Tab selection order. Raises UserCancelledError on Esc/Ctrl-C.
@@ -299,19 +425,22 @@ def fzf_select_multi(
         "--layout=reverse",
         "--border=rounded",
     ]
-    if tall:
+    if tall or preview_cmd:
         cmd.extend(["--height=85%", "--min-height=22"])
     else:
         cmd.append("--height=~14")
-    if items and all("\t" in item for item in items):
-        cmd.extend(["--delimiter", "\t", "--with-nth", "2.."])
+    _append_tab_delimiter_flags(cmd, items)
     if preselected_indices:
         actions = "+".join(f"pos({idx})+select" for idx in preselected_indices)
         cmd.extend(["--bind", f"load:{actions}+pos(1)"])
-    if header or tall:
-        hint = cli_messages.FZF_HINT_MULTI
-        full_header = f"{header}\n{hint}" if header else hint
-        cmd.extend(["--header", full_header])
+    if preview_cmd:
+        cmd.extend(["--bind", "alt-up:preview-up,alt-down:preview-down"])
+    if header or tall or preview_cmd or column_header:
+        hint = cli_messages.FZF_HINT_MULTI_WITH_PREVIEW if preview_cmd else cli_messages.FZF_HINT_MULTI
+        header_parts = [part for part in (header, hint, column_header) if part]
+        cmd.extend(["--header", "\n".join(header_parts)])
+    if preview_cmd:
+        cmd.extend(["--preview", preview_cmd, f"--preview-window={preview_window}"])
 
     result = subprocess.run(
         cmd,
