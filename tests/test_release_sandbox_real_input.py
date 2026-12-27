@@ -164,6 +164,15 @@ def test_clean_install_sandbox_runs_on_available_real_inputs() -> None:
                     # Verify dynamic Excel AutoFilter covers Row 5..last student row across all columns up to Cả năm.
                     last_col_letter = get_column_letter(ws.max_column)
                     assert ws.auto_filter.ref == f"A5:{last_col_letter}{ws.max_row}"
+                    # Verify dynamic yellow/red-bold Conditional Formatting exists on right score cols (no stale H6 J6 L6).
+                    cf_sqrefs = {str(cf.sqref): list(cf.rules) for cf in ws.conditional_formatting}
+                    assert "H6 J6 L6" not in cf_sqrefs
+                    assert len(cf_sqrefs) >= 1
+                    for sqref, rules in cf_sqrefs.items():
+                        assert sqref.endswith(f":{sqref.split(':', 1)[0][:-1]}{ws.max_row}")
+                        assert rules[0].dxf.font.bold is True
+                        assert rules[0].dxf.font.color.rgb == "FFFF0000"
+                        assert rules[0].dxf.fill.fgColor.rgb == "FFFFFF00"
                     if "Kiem_tra" in wb.sheetnames:
                         audit_ws = wb["Kiem_tra"]
                         assert audit_ws.auto_filter.ref == f"A1:G{max(1, audit_ws.max_row)}"

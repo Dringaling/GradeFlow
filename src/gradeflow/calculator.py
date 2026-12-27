@@ -73,6 +73,7 @@ class ClassReport:
     ungraded_policy: str = "treat_as_zero"
     graded_courses: set[str] = field(default_factory=set)
     course_types: dict[str, str] = field(default_factory=dict)
+    pass_threshold: Decimal = Decimal("4.0")
 
 
 def round_half_up(value: Decimal, decimals: int) -> Decimal:
@@ -436,4 +437,5 @@ def calculate_class_report(
         ungraded_policy=gpa_cfg.ungraded_policy,
         graded_courses=graded_courses,
         course_types=course_types,
+        pass_threshold=default_threshold,
     )

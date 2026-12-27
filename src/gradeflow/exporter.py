@@ -13,6 +13,8 @@ import subprocess
 
 from openpyxl import load_workbook
 from openpyxl.cell.cell import Cell
+from openpyxl.formatting.rule import FormulaRule
+from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from gradeflow.calculator import ClassReport
@@ -190,6 +192,59 @@ def migrate_stray_output_files(
     return moved
 
 
+def _apply_failing_conditional_formatting(
+    sheet,
+    *,
+    numeric_final_cols: list[int],
+    pass_fail_final_cols: list[int],
+    first_row: int,
+    last_row: int,
+    pass_threshold: Decimal,
+) -> None:
+    """Apply yellow-fill + bold-red-font Excel Conditional Formatting to right-hand course score columns.
+
+    - Numeric courses: `AND(ISNUMBER(<COL>6),<COL>6<threshold)` (highlights < threshold; skips blanks/text).
+    - Pass/fail courses: `<COL>6="KĐ"` (highlights failed grades; skips 'Đ' and blanks).
+    """
+    if last_row < first_row or (not numeric_final_cols and not pass_fail_final_cols):
+        return
+
+    yellow_fill = PatternFill(start_color="FFFFFF00", end_color="FFFFFF00", fill_type="solid")
+    red_bold_font = Font(color="FFFF0000", bold=True)
+    threshold_float = float(pass_threshold)
+    threshold_str = (
+        str(int(threshold_float)) if threshold_float.is_integer() else f"{threshold_float:g}"
+    )
+
+    for col_idx in numeric_final_cols:
+        col_letter = get_column_letter(col_idx)
+        cell_range = f"{col_letter}{first_row}:{col_letter}{last_row}"
+        formula = f"AND(ISNUMBER({col_letter}{first_row}),{col_letter}{first_row}<{threshold_str})"
+        sheet.conditional_formatting.add(
+            cell_range,
+            FormulaRule(
+                formula=[formula],
+                stopIfTrue=False,
+                fill=yellow_fill,
+                font=red_bold_font,
+            ),
+        )
+
+    for col_idx in pass_fail_final_cols:
+        col_letter = get_column_letter(col_idx)
+        cell_range = f"{col_letter}{first_row}:{col_letter}{last_row}"
+        formula = f'{col_letter}{first_row}="KĐ"'
+        sheet.conditional_formatting.add(
+            cell_range,
+            FormulaRule(
+                formula=[formula],
+                stopIfTrue=False,
+                fill=yellow_fill,
+                font=red_bold_font,
+            ),
+        )
+
+
 def export_class_report(
     report: ClassReport,
     template_path: Path,
@@ -253,6 +308,8 @@ def export_class_report(
     workbook = load_workbook(template_path)
     sheet = workbook.active
     sheet.title = output_cfg.sheet_name_pattern.format(class_key=class_cfg.class_key)[:31]
+    # Always clear stale template conditional formatting before building dynamic rules.
+    sheet.conditional_formatting._cf_rules.clear()
 
     # Snapshot detached styles and column widths BEFORE mutating any cell.
     style_hk1_l = _snapshot_style(sheet.cell(4, 7))
@@ -523,6 +580,26 @@ def export_class_report(
     # so every course column and TBC HK1 / TBC HK2 / Cả năm columns have independent filter/sort arrows.
     last_student_row = max(5, 5 + len(report.students))
     sheet.auto_filter.ref = f"A5:{year_sum_letter}{last_student_row}"
+
+    if report.students:
+        numeric_final_cols: list[int] = []
+        pass_fail_final_cols: list[int] = []
+        for code, group in course_order:
+            if code is None or code not in course_columns:
+                continue
+            right_col = course_columns[code][1]
+            if group == "no_gpa" or report.course_types.get(code) == "pass_fail":
+                pass_fail_final_cols.append(right_col)
+            else:
+                numeric_final_cols.append(right_col)
+        _apply_failing_conditional_formatting(
+            sheet,
+            numeric_final_cols=numeric_final_cols,
+            pass_fail_final_cols=pass_fail_final_cols,
+            first_row=6,
+            last_row=5 + len(report.students),
+            pass_threshold=report.pass_threshold,
+        )
 
     if output_cfg.include_audit_sheet:
         audit_sheet = workbook.create_sheet(title=common_messages.AUDIT_SHEET_NAME)
