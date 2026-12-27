@@ -11,6 +11,7 @@ import pytest
 from gradeflow.cli import handle_check, handle_courses, handle_export, handle_extract_example, handle_import
 from gradeflow.config import load_courses_catalog
 from gradeflow.errors import ExportError
+from gradeflow.parsers import is_temp_office_file
 from tests.sandbox_helpers import clean_install_sandbox, discover_real_input_classes
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -117,16 +118,19 @@ def test_clean_install_sandbox_runs_on_available_real_inputs() -> None:
             assert (sb / "config" / "classes" / f"{class_key}.toml").is_file()
 
             example_dir = sb / "input" / class_key / "output_example"
-            if example_dir.is_dir() and any(example_dir.glob("*.xlsx")):
+            has_example_xlsx = example_dir.is_dir() and any(
+                p.is_file() and not is_temp_office_file(p) for p in example_dir.glob("*.xlsx")
+            )
+            if has_example_xlsx:
                 assert handle_extract_example(class_key=class_key, root_dir=sb, auto_yes=True) == 0
 
             assert handle_check(class_key=class_key, root_dir=sb, prompt_override=False) == 0
 
             catalog = load_courses_catalog(sb / "config" / "courses.toml")
-            if "LANG01" in catalog:
+            if has_example_xlsx and "LANG01" in catalog:
                 assert catalog["LANG01"].credits == 3.0
                 assert catalog["LANG01"].output_alias == "Ngoại ngữ 1"
-            if "PHYL00" in catalog and example_dir.is_dir():
+            if has_example_xlsx and "PHYL00" in catalog:
                 assert catalog["PHYL00"].credits == 3.0
                 assert catalog["PHYL00"].output_alias == "Triết học"
 
