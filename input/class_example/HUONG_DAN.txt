@@ -4,7 +4,8 @@ HƯỚNG DẪN SỬ DỤNG THƯ MỤC LỚP MẪU (class_example)
 1. Cách tạo thư mục cho lớp mới:
    - Sao chép (copy) toàn bộ thư mục 'class_example' này.
    - Đổi tên bản sao thành mã lớp của bạn (ví dụ: LOP1, XNTHK3...).
-   - Không cần đặt file điểm trực tiếp vào 'class_example' (menu sẽ tự ẩn thư mục này).
+   - COPY các file điểm vào THƯ MỤC MÃ LỚP MỚI ĐƯỢC BẠN TẠO NÀY.
+   - Không copy file điểm trực tiếp vào 'class_example' (menu sẽ tự ẩn thư mục này).
 
 2. Các file cần bỏ vào thư mục lớp (ví dụ: input/LOP1/):
    - File bảng điểm từng học phần (*.xlsx), ví dụ: BangDiemLopHP_MONA.xlsx.
