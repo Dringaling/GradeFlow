@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -29,8 +30,48 @@ SLS08_7 = "#ffecd6"
 FZF_COLOR_SCHEME = (
     f"fg:{SLS08_7},bg:{SLS08_0},hl:{SLS08_5},fg+:{SLS08_0},bg+:{SLS08_6},hl+:{SLS08_4},"
     f"info:{SLS08_6},prompt:{SLS08_5},pointer:{SLS08_6},marker:{SLS08_5},"
-    f"spinner:{SLS08_5},header:{SLS08_4},border:{SLS08_2}"
+    f"spinner:{SLS08_5},header:{SLS08_6},border:{SLS08_2}"
 )
+
+_HINT_KEY_RE = re.compile(r"(Alt\+↑/↓|↑/↓|Enter|Tab|Esc)")
+
+
+def _hex_rgb(hex_color: str) -> tuple[int, int, int]:
+    cleaned = hex_color.lstrip("#")
+    return int(cleaned[0:2], 16), int(cleaned[2:4], 16), int(cleaned[4:6], 16)
+
+
+def _ansi_fg(hex_color: str, *, bold: bool = False) -> str:
+    r, g, b = _hex_rgb(hex_color)
+    prefix = "1;" if bold else ""
+    return f"\033[{prefix}38;2;{r};{g};{b}m"
+
+
+def _ansi_badge(fg_hex: str, bg_hex: str, *, bold: bool = True) -> str:
+    fr, fg, fb = _hex_rgb(fg_hex)
+    br, bg, bb = _hex_rgb(bg_hex)
+    prefix = "1;" if bold else ""
+    return f"\033[{prefix}38;2;{fr};{fg};{fb};48;2;{br};{bg};{bb}m"
+
+
+def style_fzf_header_title(header: str) -> str:
+    """Style main menu header lines in bold vibrant SLS08_5 (#ffaa5e)."""
+    title_start = _ansi_fg(SLS08_5, bold=True)
+    return "\n".join(f"{title_start}{line}\033[0m" for line in header.splitlines())
+
+
+def style_fzf_hint(hint: str) -> str:
+    """Highlight shortcut command keys (Tab, ↑/↓, Alt+↑/↓, Enter, Esc) as SLS08 keycap badges."""
+    text_fg = _ansi_fg(SLS08_7)
+    sep_fg = _ansi_fg(SLS08_4)
+    key_badge = _ansi_badge(SLS08_0, SLS08_6, bold=True)
+
+    def _replace_key(match: re.Match[str]) -> str:
+        return f"{key_badge} {match.group(1)} \033[0m{text_fg}"
+
+    highlighted = _HINT_KEY_RE.sub(_replace_key, hint)
+    highlighted = highlighted.replace("•", f"{sep_fg}•{text_fg}")
+    return f"{text_fg}{highlighted}\033[0m"
 
 
 def _vendor_os_dir() -> str:
@@ -92,7 +133,7 @@ def build_themed_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
     env.setdefault("GUM_INPUT_PROMPT_FOREGROUND", SLS08_5)
     env.setdefault("GUM_CHOOSE_CURSOR_FOREGROUND", SLS08_6)
     env.setdefault("GUM_CHOOSE_SELECTED_FOREGROUND", SLS08_6)
-    env.setdefault("GUM_CHOOSE_HEADER_FOREGROUND", SLS08_4)
+    env.setdefault("GUM_CHOOSE_HEADER_FOREGROUND", SLS08_6)
     env.setdefault("GUM_CONFIRM_PROMPT_FOREGROUND", SLS08_5)
     env.setdefault("GUM_CONFIRM_SELECTED_BACKGROUND", SLS08_4)
     env.setdefault("GUM_CONFIRM_SELECTED_FOREGROUND", SLS08_0)
@@ -277,6 +318,7 @@ def _build_fzf_select_one_cmd(
     """Construct the fzf CLI argument list for single-select pickers."""
     cmd = [
         str(fzf_bin),
+        "--ansi",
         "--prompt",
         prompt,
         "--layout=reverse",
@@ -296,7 +338,9 @@ def _build_fzf_select_one_cmd(
         cmd.append("--height=~14")
     _append_tab_delimiter_flags(cmd, items)
     hint = cli_messages.FZF_HINT_WITH_PREVIEW if preview_cmd else cli_messages.FZF_HINT_BASIC
-    header_parts = [part for part in (header, hint, column_header) if part]
+    styled_header = style_fzf_header_title(header) if header else None
+    styled_hint = style_fzf_hint(hint)
+    header_parts = [part for part in (styled_header, styled_hint, column_header) if part]
     cmd.extend(["--header", "\n".join(header_parts)])
     if preview_cmd:
         cmd.extend(["--preview", preview_cmd, f"--preview-window={preview_window}"])
@@ -473,6 +517,7 @@ def fzf_select_multi(
     fzf_bin = resolve_binary_path("fzf", root_dir=root_dir)
     cmd = [
         str(fzf_bin),
+        "--ansi",
         "--multi",
         "--prompt",
         prompt,
@@ -491,7 +536,9 @@ def fzf_select_multi(
         cmd.extend(["--bind", "alt-up:preview-up,alt-down:preview-down"])
     if header or tall or preview_cmd or column_header:
         hint = cli_messages.FZF_HINT_MULTI_WITH_PREVIEW if preview_cmd else cli_messages.FZF_HINT_MULTI
-        header_parts = [part for part in (header, hint, column_header) if part]
+        styled_header = style_fzf_header_title(header) if header else None
+        styled_hint = style_fzf_hint(hint)
+        header_parts = [part for part in (styled_header, styled_hint, column_header) if part]
         cmd.extend(["--header", "\n".join(header_parts)])
     if preview_cmd:
         cmd.extend(["--preview", preview_cmd, f"--preview-window={preview_window}"])
