@@ -327,14 +327,15 @@ def test_courses_cli_and_tui_edit_credits_and_output_alias(
     )
     monkeypatch.chdir(tmp_path)
 
-    # Non-interactive CLI flags
-    assert main(["courses", "PHCNK3", "--course", "MILI01", "--credits", "2,5", "--output-alias", "GDQP 1"]) == 0
+    # Non-interactive CLI flags (credits must be a positive integer)
+    assert main(["courses", "PHCNK3", "--course", "MILI01", "--credits", "2", "--output-alias", "GDQP 1"]) == 0
     cat = load_courses_catalog(tmp_path / "config" / "courses.toml")
-    assert cat["MILI01"].credits == 2.5
+    assert cat["MILI01"].credits == 2.0
     assert cat["MILI01"].output_alias == "GDQP 1"
 
-    # Invalid credits (<= 0) rejected with exit code 2
+    # Invalid credits (<= 0 or decimal) rejected with exit code 2
     assert main(["courses", "PHCNK3", "--course", "MILI01", "--credits", "0"]) == 2
+    assert main(["courses", "PHCNK3", "--course", "MILI01", "--credits", "2,5"]) == 2
 
     # Reset output_alias via 'default'
     assert main(["courses", "PHCNK3", "--course", "MILI01", "--output-alias", "default"]) == 0
@@ -347,7 +348,7 @@ def test_courses_cli_and_tui_edit_credits_and_output_alias(
 
     seen_menus: list[list[str]] = []
     choices = iter(["MILI01\t", "credits\t", "output_alias\t", "back\t", "back\t"])
-    inputs = iter(["3,0", "GDQP I"])
+    inputs = iter(["3", "GDQP I"])
 
     with (
         patch("gradeflow.cli.fzf_select_one", side_effect=lambda items, **kw: (seen_menus.append(items), next(choices))[1]),

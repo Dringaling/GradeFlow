@@ -63,6 +63,7 @@ from gradeflow.tui_fzf import (
     gum_confirm,
     gum_input,
     open_directory_in_file_manager,
+    print_notice_box,
 )
 
 
@@ -169,7 +170,7 @@ def build_parser() -> VietnameseArgumentParser:
     courses_parser.add_argument(
         "--credits",
         default=None,
-        help="Số ĐVHT (tín chỉ) lớn hơn 0 (nhận ',' hoặc '.')",
+        help="Số ĐVHT (tín chỉ) phải là số nguyên dương (vd: 1, 2, 3)",
     )
     courses_parser.add_argument(
         "--output-alias",
@@ -412,18 +413,44 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
     return 0
 
 
+_POSITIVE_INT_RE = re.compile(r"^[0-9]+$")
+
+
 def _parse_credits_arg(raw_value: str) -> tuple[bool, float | None]:
-    """Parse positive credit value accepting ',' or '.' decimal separator."""
+    """Parse strictly positive integer credit value (1, 2, 3, ...)."""
     cleaned = raw_value.strip()
-    if not cleaned:
+    if not cleaned or not _POSITIVE_INT_RE.fullmatch(cleaned):
         return False, None
-    try:
-        parsed = float(cleaned.replace(",", "."))
-    except ValueError:
+    parsed = int(cleaned)
+    if parsed <= 0:
         return False, None
-    if parsed <= 0.0:
-        return False, None
-    return True, parsed
+    return True, float(parsed)
+
+
+def _print_course_global_notice(setting_label: str, code: str, name: str) -> None:
+    """Print the shared global-scope warning box for a courses.toml setting change."""
+    lines = [
+        line.format(setting_label=setting_label, code=code, name=name)
+        for line in cli_messages.COURSES_GLOBAL_NOTICE_LINES
+    ]
+    print_notice_box(lines, title=cli_messages.COURSES_GLOBAL_NOTICE_TITLE)
+
+
+def _prompt_credits_loop(base_dir: Path, *, placeholder: str = "2") -> float | None:
+    """Prompt via gum_input in a retry loop until a valid positive integer is entered or Esc cancels."""
+    while True:
+        try:
+            raw_cr = gum_input(
+                cli_messages.COURSES_CREDITS_PROMPT,
+                placeholder=placeholder,
+                root_dir=base_dir,
+            )
+        except UserCancelledError:
+            return None
+        ok_cr, parsed_cr = _parse_credits_arg(raw_cr)
+        if ok_cr and parsed_cr is not None:
+            return parsed_cr
+        print(cli_messages.COURSES_CREDITS_INVALID.format(value=raw_cr), file=sys.stderr)
 
 
 def _format_credits_label(credits: float | None) -> str:
@@ -467,13 +494,9 @@ def _prompt_missing_credits_interactive(
             return
 
         if action.startswith("Nhập Số ĐVHT"):
-            try:
-                raw_cr = gum_input(cli_messages.COURSES_CREDITS_PROMPT, root_dir=base_dir)
-            except UserCancelledError:
-                continue
-            ok, parsed_cr = _parse_credits_arg(raw_cr)
-            if not ok or parsed_cr is None:
-                print(cli_messages.COURSES_CREDITS_INVALID.format(value=raw_cr), file=sys.stderr)
+            _print_course_global_notice("Số ĐVHT (tín chỉ)", code, name)
+            parsed_cr = _prompt_credits_loop(base_dir, placeholder="2")
+            if parsed_cr is None:
                 continue
             updated = update_course_settings(
                 catalog_path,
@@ -485,6 +508,7 @@ def _prompt_missing_credits_interactive(
             catalog[code] = updated
             print(f"  [ĐVHT] Đã lưu {code} = {_format_credits_label(updated.credits)} ĐVHT.")
         elif action.startswith("Chuyển môn sang pass_fail"):
+            _print_course_global_notice("loại điểm (pass_fail)", code, name)
             updated = update_course_settings(
                 catalog_path,
                 code,
@@ -1190,21 +1214,39 @@ def handle_courses(
                     continue
                 new_type = type_line.split("\t", 1)[0].strip()
                 if new_type in ("numeric", "pass_fail"):
+                    _print_course_global_notice(f"loại điểm ({new_type})", picked_code, picked_name)
+                    new_credits: float | None = None
+                    should_update_credits = False
+                    skipped_missing_credits = False
+                    if new_type == "numeric" and cur_cr is None:
+                        print(
+                            cli_messages.COURSES_NUMERIC_NEEDS_CREDITS_NOTICE.format(
+                                code=picked_code, name=picked_name
+                            )
+                        )
+                        entered_cr = _prompt_credits_loop(base_dir, placeholder="2")
+                        if entered_cr is not None:
+                            new_credits = entered_cr
+                            should_update_credits = True
+                        else:
+                            skipped_missing_credits = True
                     updated = update_course_settings(
                         catalog_path,
                         picked_code,
                         score_type=new_type,
+                        credits=new_credits,
+                        update_credits=should_update_credits,
                         fallback_name=picked_name,
                     )
                     _print_course_updated(updated, default_threshold)
+                    if skipped_missing_credits:
+                        print(
+                            cli_messages.COURSES_NUMERIC_SKIPPED_CREDITS_WARNING.format(
+                                code=picked_code
+                            )
+                        )
             elif opt_key == "pass_threshold":
-                notice_lines = [
-                    line.format(code=picked_code, name=picked_name)
-                    for line in cli_messages.COURSES_THRESHOLD_GLOBAL_NOTICE_LINES
-                ]
-                print()
-                print(_format_global_notice_box(notice_lines))
-                print()
+                _print_course_global_notice("mức điểm coi là Đạt", picked_code, picked_name)
                 placeholder = f"{cur_thr:.1f}" if cur_thr is not None else ""
                 try:
                     raw_thr = gum_input(
@@ -1227,18 +1269,10 @@ def handle_courses(
                 )
                 _print_course_updated(updated, default_threshold)
             elif opt_key == "credits":
+                _print_course_global_notice("Số ĐVHT (tín chỉ)", picked_code, picked_name)
                 placeholder = _format_credits_label(cur_cr) if cur_cr is not None else "2"
-                try:
-                    raw_cr = gum_input(
-                        cli_messages.COURSES_CREDITS_PROMPT,
-                        placeholder=placeholder,
-                        root_dir=base_dir,
-                    )
-                except UserCancelledError:
-                    continue
-                ok_cr, parsed_cr = _parse_credits_arg(raw_cr)
-                if not ok_cr:
-                    print(cli_messages.COURSES_CREDITS_INVALID.format(value=raw_cr), file=sys.stderr)
+                parsed_cr = _prompt_credits_loop(base_dir, placeholder=placeholder)
+                if parsed_cr is None:
                     continue
                 updated = update_course_settings(
                     catalog_path,
@@ -1249,6 +1283,7 @@ def handle_courses(
                 )
                 _print_course_updated(updated, default_threshold)
             elif opt_key == "output_alias":
+                _print_course_global_notice("tên môn trên báo cáo đầu ra", picked_code, picked_name)
                 placeholder = cur_alias or picked_name
                 try:
                     raw_alias = gum_input(
@@ -1268,22 +1303,6 @@ def handle_courses(
                     fallback_name=picked_name,
                 )
                 _print_course_updated(updated, default_threshold)
-
-
-def _format_global_notice_box(lines: Sequence[str]) -> str:
-    """Render a prominent Unicode bordered warning box with aligned right edges."""
-    cleaned = [" ".join(line.split()) for line in lines]
-    inner_width = max((len(line) for line in cleaned), default=0)
-    border = "═" * (inner_width + 4)
-    boxed = [f"╔{border}╗"]
-    for line in cleaned:
-        padded = format_aligned_row([line], [inner_width], pad_last=True)
-        boxed.append(f"║  {padded}  ║")
-    boxed.append(f"╚{border}╝")
-    text = "\n".join(boxed)
-    if sys.stdout.isatty():
-        return f"\033[1;33m{text}\033[0m"
-    return text
 
 
 COURSES_LIST_WIDTHS = (36, 10, 13, 9, 18)

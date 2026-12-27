@@ -260,13 +260,15 @@ COURSES_DETAIL_PREVIEWS = {
     ),
     "credits": (
         "Cài đặt Số ĐVHT (tín chỉ)\n\n"
+        "*** LƯU Ý QUAN TRỌNG — ÁP DỤNG TOÀN CỤC ***\n"
+        "  Số ĐVHT lưu trong config/courses.toml và ÁP DỤNG CHUNG CHO TẤT CẢ CÁC LỚP KHÁC!\n\n"
         "Mục đích:\n"
-        "  Đặt Số ĐVHT (tín chỉ) cho môn học dùng chung trong config/courses.toml\n"
-        "  để tính điểm TBC khi môn chưa có trong file output_example.\n\n"
+        "  Đặt Số ĐVHT (số nguyên dương, vd: 1, 2, 3) cho môn học dùng chung trong\n"
+        "  config/courses.toml để tính điểm TBC khi môn chưa có trong file output_example.\n\n"
         "Khi nào nên dùng:\n"
         "  Khi môn mới nạp báo thiếu ĐVHT hoặc cần sửa lại số tín chỉ của môn.\n\n"
         "Ví dụ:\n"
-        "  mônA (MONA) chưa có trong file mẫu -> nhập 2 hoặc 2.5 để tính TBC."
+        "  mônA (MONA) chưa có trong file mẫu -> nhập 2 hoặc 3 để tính TBC."
     ),
     "output_alias": (
         "Sửa tên môn trên báo cáo đầu ra\n\n"
@@ -282,6 +284,11 @@ COURSES_DETAIL_PREVIEWS = {
     "back": "Quay lại danh sách môn học (tương đương nhấn phím Esc).",
 }
 COURSES_NO_COURSES_FOUND = "Chưa tìm thấy môn học nào cho lớp '{class_key}'."
+COURSES_GLOBAL_NOTICE_TITLE = "LƯU Ý QUAN TRỌNG — CẤU HÌNH DÙNG CHUNG TOÀN HỆ THỐNG (config/courses.toml)"
+COURSES_GLOBAL_NOTICE_LINES = (
+    "Thay đổi {setting_label} cho môn {code} ({name})",
+    "sẽ ÁP DỤNG LUÔN CHO TẤT CẢ CÁC LỚP KHÁC có học môn này!",
+)
 COURSES_THRESHOLD_GLOBAL_NOTICE_LINES = (
     "LƯU Ý QUAN TRỌNG — CẤU HÌNH DÙNG CHUNG TOÀN HỆ THỐNG (config/courses.toml)",
     "Thay đổi mức điểm coi là Đạt cho môn {code} ({name})",
@@ -289,8 +296,18 @@ COURSES_THRESHOLD_GLOBAL_NOTICE_LINES = (
 )
 COURSES_THRESHOLD_PROMPT = "Ngưỡng Đạt 0-10 (trống = mặc định {default}): "
 COURSES_THRESHOLD_INVALID = "Giá trị ngưỡng Đạt không hợp lệ ('{value}'). Chỉ nhập số từ 0 đến 10 hoặc 'default'."
-COURSES_CREDITS_PROMPT = "Nhập Số ĐVHT (> 0, vd 2 hoặc 2.5): "
-COURSES_CREDITS_INVALID = "Giá trị Số ĐVHT không hợp lệ ('{value}'). Chỉ nhập số dương lớn hơn 0."
+COURSES_CREDITS_PROMPT = "Nhập Số ĐVHT (số nguyên dương, vd 1, 2, 3 — nhấn Esc để hủy): "
+COURSES_CREDITS_INVALID = (
+    "Giá trị Số ĐVHT không hợp lệ ('{value}'). Chỉ nhập SỐ NGUYÊN DƯƠNG (1, 2, 3, ...), vui lòng nhập lại!"
+)
+COURSES_NUMERIC_NEEDS_CREDITS_NOTICE = (
+    "Môn {code} ({name}) vừa chuyển sang 'numeric' (tính TBC) nhưng hiện chưa có Số ĐVHT. "
+    "Hãy nhập Số ĐVHT ngay (hoặc nhấn Esc để nhập sau lúc xuất file):"
+)
+COURSES_NUMERIC_SKIPPED_CREDITS_WARNING = (
+    "  [Cảnh báo] Môn {code} đã chuyển sang 'numeric' nhưng vẫn chưa có Số ĐVHT — "
+    "chương trình sẽ hỏi lại Số ĐVHT ở bước xuất file (hoặc báo lỗi nếu xuất không tương tác)."
+)
 COURSES_CREDITS_UNSET_LABEL = "chưa đặt"
 COURSES_OUTPUT_ALIAS_PROMPT = "Tên môn trên báo cáo đầu ra (trống = theo tên input): "
 COURSES_OUTPUT_ALIAS_DEFAULT_LABEL = "{name} (mặc định)"

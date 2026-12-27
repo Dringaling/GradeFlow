@@ -183,6 +183,60 @@ def format_aligned_columns(
     ]
 
 
+def format_notice_box(
+    lines: Sequence[str],
+    *,
+    title: str | None = None,
+    ansi_style: str = "1;33",
+    use_color: bool | None = None,
+) -> str:
+    """Render a prominent Unicode double-bordered warning/notice box with aligned edges.
+
+    Reusable across modules for high-visibility notices (e.g. global config warnings).
+    Automatically strips ANSI escape codes when not writing to a TTY unless use_color is set.
+    """
+    cleaned_body = [unicodedata.normalize("NFC", " ".join(str(line).split())) for line in lines]
+    cleaned_title = (
+        unicodedata.normalize("NFC", " ".join(str(title).split()))
+        if title is not None and str(title).strip()
+        else None
+    )
+    all_lines = ([cleaned_title] if cleaned_title else []) + cleaned_body
+    inner_width = max((_display_width(ln) for ln in all_lines), default=0)
+    border = "═" * (inner_width + 4)
+
+    boxed = [f"╔{border}╗"]
+    if cleaned_title is not None:
+        padded_title = format_aligned_row([cleaned_title], [inner_width], pad_last=True)
+        boxed.append(f"║  {padded_title}  ║")
+        if cleaned_body:
+            boxed.append(f"╠{border}╣")
+    for line in cleaned_body:
+        padded = format_aligned_row([line], [inner_width], pad_last=True)
+        boxed.append(f"║  {padded}  ║")
+    boxed.append(f"╚{border}╝")
+
+    text = "\n".join(boxed)
+    should_color = sys.stdout.isatty() if use_color is None else use_color
+    if should_color and ansi_style:
+        return f"\033[{ansi_style}m{text}\033[0m"
+    return text
+
+
+def print_notice_box(
+    lines: Sequence[str],
+    *,
+    title: str | None = None,
+    ansi_style: str = "1;33",
+    file=None,
+) -> None:
+    """Print a prominent Unicode bordered notice box surrounded by blank lines."""
+    stream = sys.stdout if file is None else file
+    is_tty = bool(getattr(stream, "isatty", lambda: False)())
+    box_text = format_notice_box(lines, title=title, ansi_style=ansi_style, use_color=is_tty)
+    print(f"\n{box_text}\n", file=stream)
+
+
 def encode_fzf_preview(text: str) -> str:
     """Encode arbitrary UTF-8 preview text into shell-safe ASCII base64 for fzf field 3."""
     return base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii")
