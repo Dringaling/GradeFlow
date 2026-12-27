@@ -14,18 +14,21 @@ from gradeflow.parsers import is_temp_office_file
 
 
 def discover_real_input_classes(input_dir: Path) -> list[str]:
-    """Return sorted real class folder names under input_dir containing at least one .xlsx file.
+    """Return sorted real class folder names under input_dir containing at least one score sheet .xlsx.
 
-    Excludes the starter `class_example` directory and ignores temporary Office lock files.
+    Excludes hidden directories (starting with '.'), `class_example`, temp Office lock files, and roster.xlsx.
     """
     if not input_dir.is_dir():
         return []
     classes: list[str] = []
     for entry in sorted(input_dir.iterdir(), key=lambda p: p.name):
-        if not entry.is_dir() or entry.name == EXAMPLE_CLASS_DIR_NAME:
+        if not entry.is_dir() or entry.name.startswith(".") or entry.name == EXAMPLE_CLASS_DIR_NAME:
             continue
         has_xlsx = any(
-            p.is_file() and p.suffix.lower() == ".xlsx" and not is_temp_office_file(p)
+            p.is_file()
+            and p.suffix.lower() == ".xlsx"
+            and not is_temp_office_file(p)
+            and p.name.lower() != "roster.xlsx"
             for p in entry.iterdir()
         )
         if has_xlsx:

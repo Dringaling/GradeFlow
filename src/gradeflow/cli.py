@@ -157,13 +157,35 @@ def build_parser() -> VietnameseArgumentParser:
 EXAMPLE_CLASS_DIR_NAME = "class_example"
 
 
+def _list_class_score_sheets(class_dir: Path) -> list[Path]:
+    """Return sorted score sheet .xlsx files directly inside class_dir (excluding temp locks and roster.xlsx)."""
+    if not class_dir.is_dir():
+        return []
+    return sorted(
+        p
+        for p in class_dir.glob("*.xlsx")
+        if p.is_file() and not is_temp_office_file(p) and p.name.lower() != "roster.xlsx"
+    )
+
+
 def _list_available_classes(root_dir: Path, input_dir_name: str) -> list[str]:
-    """List class subdirectory names found under input/, excluding the starter template."""
+    """List valid class subdirectory names under input/.
+
+    Excludes hidden directories (starting with '.'), the starter `class_example` directory,
+    and any folder that does not contain at least one valid .xlsx score sheet.
+    """
     input_dir = root_dir / input_dir_name
     if not input_dir.is_dir():
         return []
     return sorted(
-        p.name for p in input_dir.iterdir() if p.is_dir() and p.name != EXAMPLE_CLASS_DIR_NAME
+        p.name
+        for p in input_dir.iterdir()
+        if (
+            p.is_dir()
+            and not p.name.startswith(".")
+            and p.name != EXAMPLE_CLASS_DIR_NAME
+            and bool(_list_class_score_sheets(p))
+        )
     )
 
 
@@ -216,9 +238,7 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
         print(cli_messages.INPUT_DIR_NOT_FOUND.format(path=class_input_dir), file=sys.stderr)
         return 1
 
-    sheet_paths = sorted(
-        p for p in class_input_dir.glob("*.xlsx") if not is_temp_office_file(p)
-    )
+    sheet_paths = _list_class_score_sheets(class_input_dir)
     if not sheet_paths:
         print(cli_messages.NO_SCORE_SHEETS_FOUND.format(path=class_input_dir), file=sys.stderr)
         return 1

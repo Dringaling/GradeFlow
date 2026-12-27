@@ -35,8 +35,11 @@ def test_class_example_guides_exist_with_vietnamese_instructions() -> None:
 def test_list_available_classes_excludes_class_example(tmp_path: Path) -> None:
     """_list_available_classes skips class_example so users cannot pick it by mistake."""
     (tmp_path / "input" / "class_example").mkdir(parents=True)
+    (tmp_path / "input" / "class_example" / "sheet.xlsx").write_bytes(b"xlsx")
     (tmp_path / "input" / "LOP1").mkdir(parents=True)
+    (tmp_path / "input" / "LOP1" / "sheet1.xlsx").write_bytes(b"xlsx")
     (tmp_path / "input" / "LOP2").mkdir(parents=True)
+    (tmp_path / "input" / "LOP2" / "sheet2.xlsx").write_bytes(b"xlsx")
 
     assert _list_available_classes(tmp_path, "input") == ["LOP1", "LOP2"]
 

@@ -129,7 +129,7 @@ def fzf_select_one(
     if preview_cmd:
         cmd.extend(
             [
-                "--height=~85%",
+                "--height=85%",
                 "--min-height=22",
                 "--bind=alt-up:preview-up,alt-down:preview-down",
             ]

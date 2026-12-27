@@ -440,6 +440,11 @@ def export_class_report(
             _apply_style(style_r6_sum, c)
             c.number_format = "0.0"
 
+    # Update AutoFilter dynamically on Row 5 (ĐVHT row, fixed above student data starting at Row 6)
+    # so every course column and TBC HK1 / TBC HK2 / Cả năm columns have independent filter/sort arrows.
+    last_student_row = max(5, 5 + len(report.students))
+    sheet.auto_filter.ref = f"A5:{year_sum_letter}{last_student_row}"
+
     if output_cfg.include_audit_sheet:
         audit_sheet = workbook.create_sheet(title=common_messages.AUDIT_SHEET_NAME)
         audit_sheet.append(["STT", "Mức độ", "Mã lỗi", "Mã SV", "Mã môn", "Nội dung tiếng Việt", "Đã xử lý"])
@@ -455,6 +460,7 @@ def export_class_report(
                     "Có" if anomaly.get("resolved") else "Chưa",
                 ]
             )
+        audit_sheet.auto_filter.ref = f"A1:G{max(1, 1 + len(report.anomalies))}"
 
     try:
         workbook.save(target_path)

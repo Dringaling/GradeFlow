@@ -105,7 +105,7 @@ def test_fzf_select_one_uses_tall_height_alt_preview_binds_and_header_hint(tmp_p
     ):
         fzf_select_one(["opt\tLabel"], header="Menu chính", preview_cmd="echo preview", root_dir=tmp_path)
         cmd_preview = mock_run.call_args[0][0]
-        assert "--height=~85%" in cmd_preview
+        assert "--height=85%" in cmd_preview
         assert "--min-height=22" in cmd_preview
         assert "--bind=alt-up:preview-up,alt-down:preview-down" in cmd_preview
         header_idx = cmd_preview.index("--header")

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 import pytest
 
 from gradeflow.cli import handle_check, handle_courses, handle_export, handle_extract_example, handle_import
@@ -155,6 +156,12 @@ def test_clean_install_sandbox_runs_on_available_real_inputs() -> None:
                     ws = wb.active
                     assert ws.max_row >= 6
                     assert ws.cell(4, 2).value is not None
+                    # Verify dynamic Excel AutoFilter covers Row 5..last student row across all columns up to Cả năm.
+                    last_col_letter = get_column_letter(ws.max_column)
+                    assert ws.auto_filter.ref == f"A5:{last_col_letter}{ws.max_row}"
+                    if "Kiem_tra" in wb.sheetnames:
+                        audit_ws = wb["Kiem_tra"]
+                        assert audit_ws.auto_filter.ref == f"A1:G{max(1, audit_ws.max_row)}"
                     # Verify empty HK2 semester never drags down Year GPA compared to HK1 GPA.
                     sum_year_col = ws.max_column
                     sum_hk2_col = sum_year_col - 1
