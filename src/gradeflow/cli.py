@@ -1198,6 +1198,13 @@ def handle_courses(
                     )
                     _print_course_updated(updated, default_threshold)
             elif opt_key == "pass_threshold":
+                notice_lines = [
+                    line.format(code=picked_code, name=picked_name)
+                    for line in cli_messages.COURSES_THRESHOLD_GLOBAL_NOTICE_LINES
+                ]
+                print()
+                print(_format_global_notice_box(notice_lines))
+                print()
                 placeholder = f"{cur_thr:.1f}" if cur_thr is not None else ""
                 try:
                     raw_thr = gum_input(
@@ -1261,6 +1268,22 @@ def handle_courses(
                     fallback_name=picked_name,
                 )
                 _print_course_updated(updated, default_threshold)
+
+
+def _format_global_notice_box(lines: Sequence[str]) -> str:
+    """Render a prominent Unicode bordered warning box with aligned right edges."""
+    cleaned = [" ".join(line.split()) for line in lines]
+    inner_width = max((len(line) for line in cleaned), default=0)
+    border = "═" * (inner_width + 4)
+    boxed = [f"╔{border}╗"]
+    for line in cleaned:
+        padded = format_aligned_row([line], [inner_width], pad_last=True)
+        boxed.append(f"║  {padded}  ║")
+    boxed.append(f"╚{border}╝")
+    text = "\n".join(boxed)
+    if sys.stdout.isatty():
+        return f"\033[1;33m{text}\033[0m"
+    return text
 
 
 COURSES_LIST_WIDTHS = (36, 10, 13, 9, 18)

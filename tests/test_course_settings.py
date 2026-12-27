@@ -358,3 +358,46 @@ def test_cli_courses_interactive_menu_with_back_options(tmp_path: Path, monkeypa
     assert catalog["MON_A"].score_type == "pass_fail"
     assert catalog["MON_A"].is_gpa_counted is False
     assert catalog["MON_A"].pass_threshold == 5.5
+
+
+def test_pass_threshold_interactive_prints_prominent_global_scope_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Editing pass_threshold shows a prominent boxed warning before input confirming it affects all classes."""
+    from gradeflow.messages import cli as cli_messages
+
+    assert "courses.toml" in cli_messages.COURSES_DETAIL_PREVIEWS["pass_threshold"]
+    assert "TẤT CẢ CÁC LỚP KHÁC" in cli_messages.COURSES_DETAIL_PREVIEWS["pass_threshold"]
+
+    ws = _prepare_cli_workspace(tmp_path)
+    monkeypatch.chdir(ws)
+
+    choices = iter([
+        "MON_A\t",
+        "pass_threshold\t",
+        "back\t",
+        "back\t",
+    ])
+    output_before_input: list[str] = []
+
+    def fake_gum_input(*_args, **_kwargs) -> str:
+        output_before_input.append(capsys.readouterr().out)
+        return "5.0"
+
+    with (
+        patch("gradeflow.cli.fzf_select_one", side_effect=lambda *_a, **_kw: next(choices)),
+        patch("gradeflow.cli.gum_input", side_effect=fake_gum_input),
+    ):
+        rc = main(["courses", "TEST1"])
+
+    assert rc == 0
+    assert len(output_before_input) == 1
+    banner = output_before_input[0]
+    assert "╔" in banner and "╚" in banner
+    assert "MON_A" in banner
+    assert "TẤT CẢ CÁC LỚP KHÁC" in banner
+    assert "config/courses.toml" in banner
+
+    after_out = capsys.readouterr().out
+    assert "TẤT CẢ CÁC LỚP" in after_out
+

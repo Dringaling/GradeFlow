@@ -199,7 +199,10 @@ EXAMPLE_DIR_MISSING = "Không tìm thấy thư mục mẫu '{path}'."
 NO_EXAMPLE_FILES = "Không có file .xlsx nào trong '{path}'."
 
 COURSES_LIST_HEADER = "Danh sách môn học lớp {class_key} (dùng chung toàn hệ thống trong courses.toml):"
-COURSES_DETAIL_HEADER = "Cấu hình môn {code} — {name} (Loại: {score_type_label} | Ngưỡng Đạt: {threshold_label}):"
+COURSES_DETAIL_HEADER = (
+    "Cấu hình môn {code} — {name} (Dùng chung toàn hệ thống trong courses.toml | "
+    "Loại: {score_type_label} | Ngưỡng Đạt: {threshold_label}):"
+)
 COURSES_SCORE_TYPE_HEADER = "Chọn loại điểm cho môn {code} — {name}:"
 COURSES_BACK_TO_MAIN = "back\t← Quay lại menu chính"
 COURSES_BACK_TO_LIST = "back\t← Quay lại danh sách môn học"
@@ -245,6 +248,9 @@ COURSES_DETAIL_PREVIEWS = {
     ),
     "pass_threshold": (
         "Cài đặt ngưỡng điểm coi là Đạt\n\n"
+        "*** LƯU Ý QUAN TRỌNG — ÁP DỤNG TOÀN CỤC ***\n"
+        "  Thay đổi mức điểm coi là Đạt sẽ lưu vào config/courses.toml và\n"
+        "  ÁP DỤNG LUÔN CHO TẤT CẢ CÁC LỚP KHÁC có học môn này!\n\n"
         "Mục đích:\n"
         "  Đặt mức điểm tối thiểu được coi là 'Đ' (0..10, trống = mặc định 4.0).\n\n"
         "Khi nào nên dùng:\n"
@@ -276,6 +282,11 @@ COURSES_DETAIL_PREVIEWS = {
     "back": "Quay lại danh sách môn học (tương đương nhấn phím Esc).",
 }
 COURSES_NO_COURSES_FOUND = "Chưa tìm thấy môn học nào cho lớp '{class_key}'."
+COURSES_THRESHOLD_GLOBAL_NOTICE_LINES = (
+    "LƯU Ý QUAN TRỌNG — CẤU HÌNH DÙNG CHUNG TOÀN HỆ THỐNG (config/courses.toml)",
+    "Thay đổi mức điểm coi là Đạt cho môn {code} ({name})",
+    "sẽ ÁP DỤNG LUÔN CHO TẤT CẢ CÁC LỚP KHÁC có học môn này!",
+)
 COURSES_THRESHOLD_PROMPT = "Ngưỡng Đạt 0-10 (trống = mặc định {default}): "
 COURSES_THRESHOLD_INVALID = "Giá trị ngưỡng Đạt không hợp lệ ('{value}'). Chỉ nhập số từ 0 đến 10 hoặc 'default'."
 COURSES_CREDITS_PROMPT = "Nhập Số ĐVHT (> 0, vd 2 hoặc 2.5): "
@@ -284,8 +295,9 @@ COURSES_CREDITS_UNSET_LABEL = "chưa đặt"
 COURSES_OUTPUT_ALIAS_PROMPT = "Tên môn trên báo cáo đầu ra (trống = theo tên input): "
 COURSES_OUTPUT_ALIAS_DEFAULT_LABEL = "{name} (mặc định)"
 COURSES_UPDATED = (
-    "[Cấu hình môn] Đã lưu {code}: loại={score_type_label}, "
-    "ĐVHT={credits_label}, ngưỡng Đạt={threshold_label}, tên đầu ra={output_alias_label}."
+    "[Cấu hình môn] Đã lưu {code} vào config/courses.toml (áp dụng chung cho TẤT CẢ CÁC LỚP): "
+    "loại={score_type_label}, ĐVHT={credits_label}, "
+    "ngưỡng Đạt={threshold_label}, tên đầu ra={output_alias_label}."
 )
 COURSES_THRESHOLD_DEFAULT_LABEL = "{value} (mặc định)"
 COURSES_THRESHOLD_CUSTOM_LABEL = "{value} (riêng môn)"
