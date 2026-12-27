@@ -232,19 +232,19 @@ def test_formula_mode_empty_hk2_keeps_row5_credits_and_matches_values(tmp_path: 
     wb = load_workbook(out_path, data_only=False)
     try:
         ws = wb.active
-        # HK1: M1(G,H), M2(I,J) -> 4 cols; HK2: M3(K,L), M4(M,N) -> 4 cols; no_gpa placeholder(O,P) -> 2 cols
-        # Summary cols: HK1=Q(17), HK2=R(18), Year=S(19)
-        assert ws.cell(5, 17).value == "=SUM(G5:J5)"
-        assert ws.cell(5, 18).value == "=SUM(K5:N5)"
-        assert ws.cell(5, 19).value == "=Q5+R5"
+        # HK1: M1(G,H), M2(I,J) -> 4 cols; HK2: M3(K,L), M4(M,N) -> 4 cols; empty no_gpa omitted on 17-col template
+        # Summary cols: HK1=O(15), HK2=P(16), Year=Q(17)
+        assert ws.cell(5, 15).value == "=SUM(G5:J5)"
+        assert ws.cell(5, 16).value == "=SUM(K5:N5)"
+        assert ws.cell(5, 17).value == "=O5+P5"
 
-        hk1_formula = ws.cell(6, 17).value
-        hk2_formula = ws.cell(6, 18).value
-        year_formula = ws.cell(6, 19).value
+        hk1_formula = ws.cell(6, 15).value
+        hk2_formula = ws.cell(6, 16).value
+        year_formula = ws.cell(6, 17).value
 
-        assert hk1_formula == '=IFERROR(SUMPRODUCT(G6:J6,G5:J5)/Q5,"")'
+        assert hk1_formula == '=IFERROR(SUMPRODUCT(G6:J6,G5:J5)/O5,"")'
         assert hk2_formula in ("", None)
-        assert year_formula == '=IFERROR(SUMPRODUCT(G6:J6,G5:J5)/Q5,"")'
+        assert year_formula == '=IFERROR(SUMPRODUCT(G6:J6,G5:J5)/O5,"")'
     finally:
         wb.close()
 

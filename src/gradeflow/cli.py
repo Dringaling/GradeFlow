@@ -20,6 +20,7 @@ from gradeflow.config import (
     load_rules_config,
     resolve_db_path,
     save_courses_catalog,
+    update_class_curriculum,
     update_course_settings,
     update_ungraded_policy,
 )
@@ -53,6 +54,7 @@ from gradeflow.parsers.score_sheet import parse_score_sheet
 from gradeflow.tui_fzf import (
     fzf_select_one,
     fzf_select_one_live,
+    fzf_select_multi,
     gum_choose,
     gum_confirm,
     gum_input,
@@ -169,6 +171,21 @@ def build_parser() -> VietnameseArgumentParser:
         "--output-alias",
         default=None,
         help="Tên môn hiển thị trên báo cáo đầu ra (hoặc 'default' để dùng lại tên gốc)",
+    )
+
+    curriculum_parser = subparsers.add_parser(
+        "curriculum", help="Cấu hình danh sách môn học theo học kỳ (HK1 / HK2) cho từng lớp"
+    )
+    curriculum_parser.add_argument("class_key", help="Tên thư mục lớp trong input/ hoặc config/classes/")
+    curriculum_parser.add_argument(
+        "--hk1",
+        default=None,
+        help="Danh sách mã môn HK1 cách nhau bởi dấu phẩy theo thứ tự xuất (truyền '' để xóa trắng)",
+    )
+    curriculum_parser.add_argument(
+        "--hk2",
+        default=None,
+        help="Danh sách mã môn HK2 cách nhau bởi dấu phẩy theo thứ tự xuất (truyền '' để xóa trắng)",
     )
     return parser
 
@@ -1168,6 +1185,207 @@ def handle_courses(
                 _print_course_updated(updated, default_threshold)
 
 
+def _format_curriculum_confirm_table(
+    semester_num: int,
+    codes: list[str],
+    name_by_code: dict[str, str],
+    *,
+    name_width: int = 38,
+) -> str:
+    """Format a 2-column aligned Vietnamese summary table (left: course name, right: course code)."""
+    lines = [f"Danh sách môn của HK{semester_num}:"]
+    if not codes:
+        lines.append("  (Trống — không có môn nào)")
+        return "\n".join(lines)
+    for code in codes:
+        raw_name = name_by_code.get(code, code).strip() or code
+        if len(raw_name) > name_width:
+            left_col = raw_name[: name_width - 1] + "…"
+        else:
+            left_col = raw_name.ljust(name_width)
+        lines.append(f"  {left_col}  {code}")
+    return "\n".join(lines)
+
+
+def _load_all_known_courses(root_dir: Path, rules, class_key: str) -> tuple[dict[str, str], dict[str, str]]:
+    """Return (name_by_code, score_type_by_code) merged from courses.toml, class config, and class DB."""
+    catalog_path = root_dir / rules.paths.courses_catalog
+    catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
+
+    name_by_code: dict[str, str] = {}
+    type_by_code: dict[str, str] = {}
+
+    for code, entry in catalog.items():
+        if entry.output_alias and entry.output_alias.strip() and entry.output_alias.strip() != entry.official_name.strip():
+            name_by_code[code] = f"{entry.official_name} ({entry.output_alias})"
+        else:
+            name_by_code[code] = entry.official_name or entry.display_name or code
+        type_by_code[code] = entry.score_type
+
+    db_path = resolve_db_path(rules, class_key, root_dir=root_dir)
+    if db_path.exists():
+        conn = connect_database(db_path)
+        try:
+            for code, row in list_courses(conn).items():
+                name_by_code.setdefault(code, str(row["official_name"] or row["display_name"] or code))
+                type_by_code.setdefault(code, str(row["score_type"] or "numeric"))
+        finally:
+            conn.close()
+
+    class_cfg_path = root_dir / rules.paths.classes_dir / f"{class_key}.toml"
+    if class_cfg_path.exists():
+        cls_cfg = load_class_config(class_cfg_path)
+        for code in [*cls_cfg.hk1, *cls_cfg.hk2]:
+            name_by_code.setdefault(code, code)
+            type_by_code.setdefault(code, "numeric")
+
+    return name_by_code, type_by_code
+
+
+def _parse_csv_course_codes(raw_value: str) -> list[str]:
+    """Parse comma-separated course codes into an ordered deduplicated list."""
+    result: list[str] = []
+    seen: set[str] = set()
+    for part in raw_value.split(","):
+        cleaned = part.strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            result.append(cleaned)
+    return result
+
+
+def handle_curriculum(
+    *,
+    class_key: str,
+    hk1_raw: str | None = None,
+    hk2_raw: str | None = None,
+    root_dir: Path | None = None,
+) -> int:
+    """Configure per-class HK1/HK2 course assignments and column order (interactive or CLI)."""
+    base_dir = root_dir if root_dir is not None else Path.cwd()
+    rules = load_rules_config(base_dir / "config" / "rules.toml")
+    class_cfg_path = base_dir / rules.paths.classes_dir / f"{class_key}.toml"
+
+    if hk1_raw is not None or hk2_raw is not None:
+        hk1_list = _parse_csv_course_codes(hk1_raw) if hk1_raw is not None else None
+        hk2_list = _parse_csv_course_codes(hk2_raw) if hk2_raw is not None else None
+        if hk1_list is not None and hk2_list is not None:
+            overlap = sorted(set(hk1_list) & set(hk2_list))
+            if overlap:
+                print(
+                    cli_messages.CURRICULUM_OVERLAP_ERROR.format(codes=", ".join(overlap)),
+                    file=sys.stderr,
+                )
+                return 2
+        updated = update_class_curriculum(class_cfg_path, class_key, hk1=hk1_list, hk2=hk2_list)
+        if hk1_list is not None:
+            print(cli_messages.CURRICULUM_SAVED.format(semester=1, class_key=class_key, count=len(updated.hk1)))
+        if hk2_list is not None:
+            print(cli_messages.CURRICULUM_SAVED.format(semester=2, class_key=class_key, count=len(updated.hk2)))
+        return 0
+
+    name_by_code, type_by_code = _load_all_known_courses(base_dir, rules, class_key)
+    if not name_by_code:
+        print(cli_messages.CURRICULUM_NO_COURSES)
+        return 0
+
+    while True:
+        cls_cfg, _ = ensure_class_config(class_cfg_path, class_key)
+        submenu_items = [
+            cli_messages.CURRICULUM_OPT_HK1_FMT.format(count=len(cls_cfg.hk1)),
+            cli_messages.CURRICULUM_OPT_HK2_FMT.format(count=len(cls_cfg.hk2)),
+            cli_messages.CURRICULUM_BACK_TO_MAIN,
+        ]
+        try:
+            picked_line = fzf_select_one(
+                submenu_items,
+                prompt=f"{class_key} > ",
+                header=cli_messages.CURRICULUM_SUBMENU_HEADER.format(
+                    class_key=class_key,
+                    hk1_count=len(cls_cfg.hk1),
+                    hk2_count=len(cls_cfg.hk2),
+                ),
+                preview_cmd=_build_dict_preview_cmd("CURRICULUM_SUBMENU_PREVIEWS"),
+                root_dir=base_dir,
+            )
+        except UserCancelledError:
+            return 0
+
+        sem_key = picked_line.split("\t", 1)[0].strip()
+        if sem_key == "back":
+            return 0
+        if sem_key not in ("hk1", "hk2"):
+            continue
+
+        sem_num = 1 if sem_key == "hk1" else 2
+        other_num = 2 if sem_num == 1 else 1
+        current_list = list(cls_cfg.hk1 if sem_num == 1 else cls_cfg.hk2)
+        other_set = set(cls_cfg.hk2 if sem_num == 1 else cls_cfg.hk1)
+
+        # Build ordered picker list: __clear__ at pos 1, saved courses at pos 2..k+1, remaining sorted by code.
+        current_in_scope = [c for c in current_list if c not in other_set]
+        remaining_codes = sorted(c for c in name_by_code if c not in other_set and c not in current_in_scope)
+        ordered_codes = [*current_in_scope, *remaining_codes]
+
+        picker_items = [cli_messages.CURRICULUM_CLEAR_OPTION]
+        for code in ordered_codes:
+            full_name = name_by_code.get(code, code)
+            short_type = "Đ/KĐ" if type_by_code.get(code) == "pass_fail" else "điểm số"
+            picker_items.append(f"{code}\t{full_name}  [{code}] ({short_type})")
+
+        preselected_indices = list(range(2, 2 + len(current_in_scope))) if current_in_scope else None
+
+        try:
+            chosen_lines = fzf_select_multi(
+                picker_items,
+                prompt=f"HK{sem_num} ({class_key}) > ",
+                header=cli_messages.CURRICULUM_PICKER_HEADER.format(
+                    semester=sem_num,
+                    class_key=class_key,
+                    other_semester=other_num,
+                ),
+                preselected_indices=preselected_indices,
+                tall=True,
+                root_dir=base_dir,
+            )
+        except UserCancelledError:
+            continue
+
+        chosen_keys: list[str] = []
+        seen_chosen: set[str] = set()
+        for line in chosen_lines:
+            key = line.split("\t", 1)[0].strip()
+            if key and key not in seen_chosen:
+                seen_chosen.add(key)
+                chosen_keys.append(key)
+
+        new_codes = [] if "__clear__" in chosen_keys else chosen_keys
+
+        # Print 2-column aligned confirmation table and ask default-Yes before saving.
+        print()
+        print(_format_curriculum_confirm_table(sem_num, new_codes, name_by_code))
+        print()
+        try:
+            confirmed = gum_confirm(
+                cli_messages.CURRICULUM_CONFIRM_PROMPT.format(semester=sem_num, class_key=class_key),
+                default=True,
+                root_dir=base_dir,
+            )
+        except UserCancelledError:
+            confirmed = False
+
+        if not confirmed:
+            print(cli_messages.CURRICULUM_CANCELLED_CONFIRM)
+            continue
+
+        if sem_num == 1:
+            updated = update_class_curriculum(class_cfg_path, class_key, hk1=new_codes)
+            print(cli_messages.CURRICULUM_SAVED.format(semester=1, class_key=class_key, count=len(updated.hk1)))
+        else:
+            updated = update_class_curriculum(class_cfg_path, class_key, hk2=new_codes)
+            print(cli_messages.CURRICULUM_SAVED.format(semester=2, class_key=class_key, count=len(updated.hk2)))
+
+
 def _run_policy_submenu(root_dir: Path, current_policy: str) -> None:
     """Open the fzf submenu to switch gpa.ungraded_policy in config/rules.toml."""
     current_label = cli_messages.POLICY_LABELS.get(current_policy, current_policy)
@@ -1234,6 +1452,7 @@ def _run_interactive_menu(root_dir: Path) -> int:
                 cli_messages.MENU_EXPORT,
                 cli_messages.MENU_POLICY_FMT.format(label=policy_label),
                 cli_messages.MENU_COURSES,
+                cli_messages.MENU_CURRICULUM,
                 cli_messages.MENU_EXIT,
             )
         ]
@@ -1324,6 +1543,9 @@ def _run_interactive_menu(root_dir: Path) -> int:
         if action == "courses":
             handle_courses(class_key=class_key, root_dir=root_dir)
             continue
+        if action == "curriculum":
+            handle_curriculum(class_key=class_key, root_dir=root_dir)
+            continue
         return 0
 
 
@@ -1375,6 +1597,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 pass_threshold_raw=args.pass_threshold,
                 credits_raw=args.credits,
                 output_alias_raw=args.output_alias,
+            )
+        if args.command == "curriculum":
+            return handle_curriculum(
+                class_key=args.class_key,
+                hk1_raw=args.hk1,
+                hk2_raw=args.hk2,
             )
     except UserCancelledError as exc:
         print(str(exc))

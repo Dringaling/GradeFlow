@@ -185,9 +185,9 @@ def test_exporter_formula_mode_adapts_to_all_three_policies(tmp_path: Path) -> N
             out_path = export_class_report(rep, template, tmp_path / policy, out_cfg, mode_override="formula", date_str="20260101")
             wb = load_workbook(out_path, data_only=False)
             ws = wb.active
-            # HK1 courses: MON_A at cols G(7),H(8); MON_B at cols I(9),J(10); blank hk2 at K,L; blank no_gpa at M,N; sum_hk1 at O(15)
+            # HK1 courses: MON_A at cols G(7),H(8); MON_B at cols I(9),J(10); blank hk2 at K,L; sum_hk1 at M(13) (empty no_gpa omitted on 17-col template)
             row5_credits[policy] = (ws.cell(5, 8).value, ws.cell(5, 10).value)
-            formulas[policy] = str(ws.cell(6, 15).value)
+            formulas[policy] = str(ws.cell(6, 13).value)
             wb.close()
     finally:
         conn.close()
@@ -196,7 +196,7 @@ def test_exporter_formula_mode_adapts_to_all_three_policies(tmp_path: Path) -> N
     for policy in ("treat_as_zero", "exclude_from_denom", "exclude_class_ungraded"):
         assert row5_credits[policy] == (2, 3)
 
-    assert "/O5" in formulas["treat_as_zero"]
+    assert "/M5" in formulas["treat_as_zero"]
     assert "SUMIF(" in formulas["exclude_from_denom"]
     # For exclude_class_ungraded with only MON_A graded (col H), denominator must only include H5 (not J5).
     assert "H5" in formulas["exclude_class_ungraded"]

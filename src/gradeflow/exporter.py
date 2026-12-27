@@ -311,24 +311,41 @@ def export_class_report(
     # Always clear stale template conditional formatting before building dynamic rules.
     sheet.conditional_formatting._cf_rules.clear()
 
+    # Detect 17-col 4-group template ({{hk1_no_gpa_course}} + {{hk2no_gpa_course}} + summaries at O/P/Q)
+    # vs legacy 15-col 3-group template (summaries at M/N/O).
+    c11_val = str(sheet.cell(4, 11).value or "").strip()
+    c13_val = str(sheet.cell(4, 13).value or "").strip()
+    is_four_group_template = (
+        c11_val == "{{hk1_no_gpa_course}}"
+        or c13_val in ("{{hk2no_gpa_course}}", "{{hk2_no_gpa_course}}")
+    )
+    sum_tpl_cols = (15, 16, 17) if is_four_group_template else (13, 14, 15)
+    max_tpl_col = sum_tpl_cols[2]
+
     # Snapshot detached styles and column widths BEFORE mutating any cell.
     style_hk1_l = _snapshot_style(sheet.cell(4, 7))
     style_hk1_r = _snapshot_style(sheet.cell(4, 8))
     style_hk2_l = _snapshot_style(sheet.cell(4, 9))
     style_hk2_r = _snapshot_style(sheet.cell(4, 10))
-    style_ng_l = _snapshot_style(sheet.cell(4, 11))
-    style_ng_r = _snapshot_style(sheet.cell(4, 12))
-    style_sum_hk1 = _snapshot_style(sheet.cell(4, 13))
-    style_sum_hk2 = _snapshot_style(sheet.cell(4, 14))
-    style_sum_year = _snapshot_style(sheet.cell(4, 15))
+    style_hk1_ng_l = _snapshot_style(sheet.cell(4, 11))
+    style_hk1_ng_r = _snapshot_style(sheet.cell(4, 12))
+    if is_four_group_template:
+        style_hk2_ng_l = _snapshot_style(sheet.cell(4, 13))
+        style_hk2_ng_r = _snapshot_style(sheet.cell(4, 14))
+    else:
+        style_hk2_ng_l = style_hk1_ng_l
+        style_hk2_ng_r = style_hk1_ng_r
+    style_sum_hk1 = _snapshot_style(sheet.cell(4, sum_tpl_cols[0]))
+    style_sum_hk2 = _snapshot_style(sheet.cell(4, sum_tpl_cols[1]))
+    style_sum_year = _snapshot_style(sheet.cell(4, sum_tpl_cols[2]))
     style_r5_hk1_r = _snapshot_style(sheet.cell(5, 8))
-    style_r5_sum = _snapshot_style(sheet.cell(5, 13))
+    style_r5_sum = _snapshot_style(sheet.cell(5, sum_tpl_cols[0]))
     style_r6_base = [_snapshot_style(sheet.cell(6, c)) for c in range(1, 7)]
     style_r6_l = _snapshot_style(sheet.cell(6, 7))
     style_r6_r = _snapshot_style(sheet.cell(6, 8))
-    style_r6_sum = _snapshot_style(sheet.cell(6, 13))
+    style_r6_sum = _snapshot_style(sheet.cell(6, sum_tpl_cols[0]))
 
-    # Expand grouped XML <col min="7" max="12" width="..."/> definitions so every
+    # Expand grouped XML <col min="7" max="..." width="..."/> definitions so every
     # column in the range captures the real template width (not openpyxl default 13.0).
     col_widths: dict[int, float] = {}
     for dim in list(sheet.column_dimensions.values()):
@@ -337,7 +354,7 @@ def export_class_report(
         start_col = dim.min or 1
         end_col = dim.max or start_col
         for col_idx in range(start_col, end_col + 1):
-            if 7 <= col_idx <= 15:
+            if 7 <= col_idx <= max_tpl_col:
                 col_widths[col_idx] = float(dim.width)
 
     # Clear stale grouped column dimensions from G onward before assigning exact widths.
@@ -362,16 +379,36 @@ def export_class_report(
 
     # Clear template placeholder area from column 7 onward.
     for row_idx in (1, 2, 4, 5, 6):
-        for col_idx in range(7, max(sheet.max_column, 15) + 1):
+        for col_idx in range(7, max(sheet.max_column, max_tpl_col) + 1):
             sheet.cell(row_idx, col_idx).value = None
 
-    # Keep at least one blank 2-column placeholder pair per empty group so
-    # summary headers (hk1_header, hk2_header, year_header) never shift left.
-    course_order: list[tuple[str | None, str]] = [
-        *([(code, "hk1") for code in class_cfg.hk1] or [(None, "hk1")]),
-        *([(code, "hk2") for code in class_cfg.hk2] or [(None, "hk2")]),
-        *([(code, "no_gpa") for code in class_cfg.no_gpa] or [(None, "no_gpa")]),
-    ]
+    if is_four_group_template:
+        # Runtime split based on courses.toml score_type:
+        # hk1 -> (hk1_gpa, hk1_no_gpa); hk2 (+ any in-memory legacy no_gpa) -> (hk2_gpa, hk2_no_gpa).
+        # Empty no_gpa groups are omitted; hk1_gpa/hk2_gpa keep 1 blank pair when empty.
+        hk1_gpa_codes = [c for c in class_cfg.hk1 if report.course_types.get(c) != "pass_fail"]
+        hk1_ng_codes = [c for c in class_cfg.hk1 if report.course_types.get(c) == "pass_fail"]
+        hk2_gpa_codes = [c for c in class_cfg.hk2 if report.course_types.get(c) != "pass_fail"]
+        hk2_ng_codes = [c for c in class_cfg.hk2 if report.course_types.get(c) == "pass_fail"]
+        seen_ng = set(hk1_ng_codes) | set(hk2_ng_codes) | set(hk1_gpa_codes) | set(hk2_gpa_codes)
+        for legacy_c in class_cfg.no_gpa:
+            if legacy_c not in seen_ng:
+                hk2_ng_codes.append(legacy_c)
+                seen_ng.add(legacy_c)
+
+        course_order: list[tuple[str | None, str]] = [
+            *([(code, "hk1") for code in hk1_gpa_codes] or [(None, "hk1")]),
+            *([(code, "hk2") for code in hk2_gpa_codes] or [(None, "hk2")]),
+            *[(code, "hk1_no_gpa") for code in hk1_ng_codes],
+            *[(code, "hk2_no_gpa") for code in hk2_ng_codes],
+        ]
+    else:
+        # Legacy 15-col 3-group template compatibility.
+        course_order = [
+            *([(code, "hk1") for code in class_cfg.hk1] or [(None, "hk1")]),
+            *([(code, "hk2") for code in class_cfg.hk2] or [(None, "hk2")]),
+            *([(code, "no_gpa") for code in class_cfg.no_gpa] or [(None, "no_gpa")]),
+        ]
 
     col_cursor = 7
     hk1_start_col: int | None = None
@@ -403,18 +440,24 @@ def export_class_report(
                 if hk2_start_col is None:
                     hk2_start_col = left_col
                 hk2_end_col = right_col
-        else:
-            _apply_style(style_ng_l, sheet.cell(4, left_col))
-            _apply_style(style_ng_r, sheet.cell(4, right_col))
+        elif group == "hk1_no_gpa":
+            _apply_style(style_hk1_ng_l, sheet.cell(4, left_col))
+            _apply_style(style_hk1_ng_r, sheet.cell(4, right_col))
             _set_col_width(left_col, 11)
             _set_col_width(right_col, 12)
+        else:
+            _apply_style(style_hk2_ng_l, sheet.cell(4, left_col))
+            _apply_style(style_hk2_ng_r, sheet.cell(4, right_col))
+            _set_col_width(left_col, 13 if is_four_group_template else 11)
+            _set_col_width(right_col, 14 if is_four_group_template else 12)
 
         header_value = report.course_labels.get(code, code) if code is not None else None
         sheet.cell(4, left_col, header_value)
         sheet.merge_cells(start_row=4, start_column=left_col, end_row=4, end_column=right_col)
 
         # Row 5 credits MUST sit in the RIGHT column so SUMPRODUCT ignores left-column text.
-        if code is not None and group != "no_gpa" and report.course_types.get(code) != "pass_fail":
+        is_no_gpa_group = group in ("no_gpa", "hk1_no_gpa", "hk2_no_gpa")
+        if code is not None and not is_no_gpa_group and report.course_types.get(code) != "pass_fail":
             credit_val = report.course_credits[code]
             right_credit_cell = sheet.cell(5, right_col, _decimal_to_excel_number(credit_val))
             _apply_style(style_r5_hk1_r, right_credit_cell)
@@ -428,9 +471,9 @@ def export_class_report(
     sum_year_col = col_cursor + 2
 
     for col_idx, template_col, header_text, proto in (
-        (sum_hk1_col, 13, class_cfg.hk1_header, style_sum_hk1),
-        (sum_hk2_col, 14, class_cfg.hk2_header, style_sum_hk2),
-        (sum_year_col, 15, class_cfg.year_header, style_sum_year),
+        (sum_hk1_col, sum_tpl_cols[0], class_cfg.hk1_header, style_sum_hk1),
+        (sum_hk2_col, sum_tpl_cols[1], class_cfg.hk2_header, style_sum_hk2),
+        (sum_year_col, sum_tpl_cols[2], class_cfg.year_header, style_sum_year),
     ):
         cell = sheet.cell(4, col_idx, header_text)
         _apply_style(proto, cell)
@@ -441,6 +484,10 @@ def export_class_report(
     sheet.merge_cells(start_row=1, start_column=7, end_row=1, end_column=sum_year_col)
     sheet.cell(2, 7, class_cfg.cohort_label)
     sheet.merge_cells(start_row=2, start_column=7, end_row=2, end_column=sum_year_col)
+
+    # Remove any leftover trailing template columns beyond sum_year_col (e.g. cols P..Q when fewer groups are rendered).
+    if sheet.max_column > sum_year_col:
+        sheet.delete_cols(sum_year_col + 1, sheet.max_column - sum_year_col)
 
     hk1_sum_letter = get_column_letter(sum_hk1_col)
     hk2_sum_letter = get_column_letter(sum_hk2_col)
@@ -588,7 +635,7 @@ def export_class_report(
             if code is None or code not in course_columns:
                 continue
             right_col = course_columns[code][1]
-            if group == "no_gpa" or report.course_types.get(code) == "pass_fail":
+            if group in ("no_gpa", "hk1_no_gpa", "hk2_no_gpa") or report.course_types.get(code) == "pass_fail":
                 pass_fail_final_cols.append(right_col)
             else:
                 numeric_final_cols.append(right_col)

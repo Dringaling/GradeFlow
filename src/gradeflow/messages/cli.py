@@ -15,6 +15,7 @@ NO_CLASSES_FOUND = "Chưa có thư mục lớp nào trong '{path}'."
 NO_SCORE_SHEETS_FOUND = "Không tìm thấy file bảng điểm .xlsx nào trong '{path}'."
 FZF_HINT_WITH_PREVIEW = "↑/↓: chọn lệnh • Enter: thực hiện • Alt+↑/↓: đọc mô tả • Esc: quay lại"
 FZF_HINT_BASIC = "↑/↓: chọn lệnh • Enter: thực hiện • Esc: quay lại"
+FZF_HINT_MULTI = "Tab: chọn/hủy chọn (lưu đúng thứ tự chọn) • ↑/↓: di chuyển • Enter: lưu kết quả • Esc: hủy (không lưu)"
 MENU_TITLE = "Chọn thao tác GradeFlow:"
 MENU_ALL = "all\t[A-Z] Chạy trọn bộ (import → trích ĐVHT → kiểm tra → xuất file)"
 MENU_IMPORT = "import\t1. Nạp bảng điểm học phần vào SQLite"
@@ -23,6 +24,7 @@ MENU_CHECK = "check\t3. Rà soát cảnh báo & ghi đè thủ công"
 MENU_EXPORT = "export\t4. Xuất bảng điểm tổng hợp (.xlsx)"
 MENU_POLICY_FMT = "policy\t5. Chuyển đổi cách tính điểm (Hiện tại: {label})"
 MENU_COURSES = "courses\t6. Cấu hình môn học (loại điểm & ngưỡng Đạt)"
+MENU_CURRICULUM = "curriculum\t7. Cấu hình môn học theo học kỳ (HK1 / HK2)"
 MENU_EXIT = "exit\tThoát"
 MENU_PREVIEWS = {
     "all": (
@@ -96,12 +98,24 @@ MENU_PREVIEWS = {
         "6. Cấu hình môn học (loại điểm & ngưỡng Đạt)\n\n"
         "Mục đích:\n"
         "  Đổi từng môn giữa điểm số (numeric, tính TBC) và Đạt/Không đạt (pass_fail,\n"
-        "  không tính TBC), đồng thời đặt ngưỡng điểm Đạt riêng (mặc định 4.0).\n\n"
+        "  không tính TBC), đồng thời đặt ngưỡng điểm Đạt, Số ĐVHT và tên báo cáo đầu ra.\n\n"
         "Khi nào nên dùng:\n"
-        "  Khi có môn chỉ xét Đ/KĐ hoặc có mức Đạt khác thường (vd: >= 5.0).\n\n"
+        "  Khi có môn chỉ xét Đ/KĐ, cần nhập ĐVHT, hoặc đổi tên ngắn gọn khi xuất Excel.\n\n"
         "Ví dụ:\n"
         "  mônA (MONA) đặt pass_fail và ngưỡng Đạt = 5.0.\n"
         "  sinh_viên_A (MSV_A) được 4.5 -> KĐ; thi lại 6.0 -> Đ (lịch sử: 'KĐ; Đ')."
+    ),
+    "curriculum": (
+        "7. Cấu hình môn học theo học kỳ (HK1 / HK2)\n\n"
+        "Mục đích:\n"
+        "  Chọn danh sách môn và sắp xếp đúng thứ tự cột xuất ra cho Học kỳ 1 và\n"
+        "  Học kỳ 2 của riêng từng lớp (lưu trong config/classes/<lớp>.toml).\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi cần chuyển môn giữa HK1 và HK2, hoặc sắp xếp lại thứ tự các cột môn\n"
+        "  trên file Excel tổng hợp theo đúng khung chương trình của lớp.\n\n"
+        "Ví dụ:\n"
+        "  Chọn mônA (MONA) vào HK1 trước rồi chọn mônB -> file xuất đặt cột MONA\n"
+        "  trước mônB và tự tách môn pass_fail sang nhóm không tính TBC của đúng kỳ đó."
     ),
     "exit": "",
 }
@@ -303,3 +317,41 @@ ADD_CLASS_ALREADY_EXISTS = "[Thêm lớp] Thư mục lớp '{class_key}' đã t�
 ADD_CLASS_OPEN_CONFIRM = "Mở thư mục '{path}' ngay để chép file bảng điểm vào?"
 EXPORT_OPEN_FOLDER_CONFIRM = "Đã xuất báo cáo vào '{path}'. Mở thư mục chứa báo cáo ngay?"
 OPEN_FOLDER_FALLBACK = "  [Ghi chú] Không thể tự mở trình quản lý tệp trên môi trường này. Đường dẫn thư mục: {path}"
+
+CURRICULUM_SUBMENU_HEADER = "Cấu hình môn học theo học kỳ cho lớp {class_key} (HK1: {hk1_count} môn | HK2: {hk2_count} môn):"
+CURRICULUM_OPT_HK1_FMT = "hk1\t1. Chọn môn Học kỳ 1 (Hiện tại: {count} môn)"
+CURRICULUM_OPT_HK2_FMT = "hk2\t2. Chọn môn Học kỳ 2 (Hiện tại: {count} môn)"
+CURRICULUM_BACK_TO_MAIN = "back\t← Quay lại menu chính"
+CURRICULUM_CLEAR_OPTION = "__clear__\t(Để trống không chọn môn nào — Dùng để reset danh sách môn học của kỳ)"
+CURRICULUM_PICKER_HEADER = (
+    "Chọn các môn thuộc Học kỳ {semester} cho lớp {class_key} "
+    "(tự ẩn các môn đã chọn ở Học kỳ {other_semester}):"
+)
+CURRICULUM_SUBMENU_PREVIEWS = {
+    "hk1": (
+        "1. Chọn môn Học kỳ 1\n\n"
+        "Mục đích:\n"
+        "  Chọn các môn thuộc HK1 và thứ tự cột xuất ra cho lớp (tự chọn sẵn\n"
+        "  các môn đang có trong file cấu hình và ẩn các môn đang ở HK2).\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi thêm môn mới vào HK1, sắp xếp lại thứ tự cột, hoặc chuyển môn từ HK2 về HK1.\n\n"
+        "Ví dụ:\n"
+        "  Bấm Tab chọn mônA (MONA) trước -> cột MONA đứng đầu tiên ở HK1."
+    ),
+    "hk2": (
+        "2. Chọn môn Học kỳ 2\n\n"
+        "Mục đích:\n"
+        "  Chọn các môn thuộc HK2 và thứ tự cột xuất ra cho lớp (tự chọn sẵn\n"
+        "  các môn đang có trong file cấu hình và ẩn các môn đang ở HK1).\n\n"
+        "Khi nào nên dùng:\n"
+        "  Khi bắt đầu có bảng điểm HK2 hoặc cần phân bổ lại các môn sang HK2.\n\n"
+        "Ví dụ:\n"
+        "  Bấm Tab chọn mônA (MONA) vào HK2 -> file xuất tô màu cam đào của HK2."
+    ),
+    "back": "Quay lại menu chính (tương đương nhấn phím Esc).",
+}
+CURRICULUM_CONFIRM_PROMPT = "Xác nhận lưu danh sách môn Học kỳ {semester} cho lớp {class_key}?"
+CURRICULUM_SAVED = "[Học kỳ] Đã lưu danh sách môn Học kỳ {semester} cho lớp {class_key} ({count} môn)."
+CURRICULUM_NO_COURSES = "Chưa có môn học nào trong config/courses.toml để chọn. Hãy chạy import trước."
+CURRICULUM_OVERLAP_ERROR = "Lỗi cấu hình học kỳ: các mã môn sau bị trùng giữa HK1 và HK2: {codes}."
+CURRICULUM_CANCELLED_CONFIRM = "Đã hủy — không lưu thay đổi cấu hình học kỳ."

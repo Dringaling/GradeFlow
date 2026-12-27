@@ -23,6 +23,7 @@ def test_main_menu_labels_are_numbered_with_all_first_and_exit_last() -> None:
     assert cli_messages.MENU_EXPORT.startswith("export\t4. ")
     assert cli_messages.MENU_POLICY_FMT.startswith("policy\t5. ")
     assert cli_messages.MENU_COURSES.startswith("courses\t6. ")
+    assert cli_messages.MENU_CURRICULUM.startswith("curriculum\t7. ")
     assert cli_messages.MENU_EXIT == "exit\tThoát"
 
 
@@ -31,7 +32,7 @@ def test_all_previews_have_structured_vietnamese_content_and_synthetic_examples(
     assert cli_messages.MENU_PREVIEWS["exit"] == ""
 
     preview_groups = [
-        ({k: v for k, v in cli_messages.MENU_PREVIEWS.items() if k != "exit"}, {"all", "import", "extract-example", "check", "export", "policy", "courses"}),
+        ({k: v for k, v in cli_messages.MENU_PREVIEWS.items() if k != "exit"}, {"all", "import", "extract-example", "check", "export", "policy", "courses", "curriculum"}),
         (cli_messages.EXPORT_MODE_PREVIEWS, {"values", "formula"}),
         (cli_messages.POLICY_PREVIEWS, {"treat_as_zero", "exclude_from_denom", "exclude_class_ungraded"}),
         ({k: v for k, v in cli_messages.COURSES_DETAIL_PREVIEWS.items() if k != "back"}, {"score_type", "pass_threshold"}),

@@ -274,6 +274,8 @@ def fzf_select_multi(
     *,
     prompt: str = "> ",
     header: str | None = None,
+    preselected_indices: list[int] | None = None,
+    tall: bool = False,
     root_dir: Path | None = None,
 ) -> list[str]:
     """Display a multi-select fzf picker styled with SLS08 colors.
@@ -282,9 +284,11 @@ def fzf_select_multi(
         items: Choice lines displayed to the user.
         prompt: Input prompt string.
         header: Optional header line.
+        preselected_indices: Optional 1-indexed positions to pre-select on load in exact order.
+        tall: Use tall 85% height when True (default False keeps compact ~14 height).
         root_dir: Optional GradeFlow root for vendor binary lookup.
     Output:
-        List of selected lines. Raises UserCancelledError on Esc/Ctrl-C.
+        List of selected lines in exact Tab selection order. Raises UserCancelledError on Esc/Ctrl-C.
     """
     fzf_bin = resolve_binary_path("fzf", root_dir=root_dir)
     cmd = [
@@ -294,10 +298,20 @@ def fzf_select_multi(
         prompt,
         "--layout=reverse",
         "--border=rounded",
-        "--height=~14",
     ]
-    if header:
-        cmd.extend(["--header", header])
+    if tall:
+        cmd.extend(["--height=85%", "--min-height=22"])
+    else:
+        cmd.append("--height=~14")
+    if items and all("\t" in item for item in items):
+        cmd.extend(["--delimiter", "\t", "--with-nth", "2.."])
+    if preselected_indices:
+        actions = "+".join(f"pos({idx})+select" for idx in preselected_indices)
+        cmd.extend(["--bind", f"load:{actions}+pos(1)"])
+    if header or tall:
+        hint = cli_messages.FZF_HINT_MULTI
+        full_header = f"{header}\n{hint}" if header else hint
+        cmd.extend(["--header", full_header])
 
     result = subprocess.run(
         cmd,

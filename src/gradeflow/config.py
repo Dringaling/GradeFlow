@@ -362,6 +362,10 @@ def save_courses_catalog(catalog_path: Path, entries: dict[str, CourseEntry]) ->
 def load_class_config(class_config_path: Path) -> ClassConfig:
     """Load per-class curriculum and override settings from classes/<class_key>.toml.
 
+    Automatically strips legacy `no_gpa` keys on load (folding any courses not yet listed in
+    hk1/hk2 into hk1 when hk2 is empty, or into hk2 otherwise) and rewrites the file cleanly
+    so `no_gpa` is derived purely at runtime from config/courses.toml.
+
     Input:
         class_config_path: Path to the class TOML file.
     Output:
@@ -377,7 +381,19 @@ def load_class_config(class_config_path: Path) -> ClassConfig:
     raw_overrides = data.get("credit_overrides", {})
     credit_overrides = {str(code): float(value) for code, value in raw_overrides.items()}
 
-    return ClassConfig(
+    hk1 = [str(code) for code in curriculum.get("hk1", [])]
+    hk2 = [str(code) for code in curriculum.get("hk2", [])]
+    has_legacy_no_gpa = "no_gpa" in curriculum
+    if has_legacy_no_gpa:
+        legacy_no_gpa = [str(code) for code in curriculum.get("no_gpa", [])]
+        existing = set(hk1) | set(hk2)
+        target_group = hk2 if hk2 else hk1
+        for code in legacy_no_gpa:
+            if code and code not in existing:
+                target_group.append(code)
+                existing.add(code)
+
+    cfg = ClassConfig(
         class_key=class_key,
         display_title=str(meta.get("display_title", "")),
         cohort_label=str(meta.get("cohort_label", "")),
@@ -386,15 +402,21 @@ def load_class_config(class_config_path: Path) -> ClassConfig:
         hk1_header=str(meta.get("hk1_header", "TBC Kỳ 1")),
         hk2_header=str(meta.get("hk2_header", "TBC Kỳ 2")),
         year_header=str(meta.get("year_header", "Cả năm")),
-        hk1=[str(code) for code in curriculum.get("hk1", [])],
-        hk2=[str(code) for code in curriculum.get("hk2", [])],
-        no_gpa=[str(code) for code in curriculum.get("no_gpa", [])],
+        hk1=hk1,
+        hk2=hk2,
+        no_gpa=[],
         credit_overrides=credit_overrides,
     )
+    if has_legacy_no_gpa:
+        try:
+            save_class_config(class_config_path, cfg)
+        except OSError:
+            pass
+    return cfg
 
 
 def save_class_config(class_config_path: Path, class_config: ClassConfig) -> None:
-    """Persist a ClassConfig dataclass to classes/<class_key>.toml.
+    """Persist a ClassConfig dataclass to classes/<class_key>.toml (omitting legacy no_gpa).
 
     Input:
         class_config_path: Destination TOML path.
@@ -420,7 +442,6 @@ def save_class_config(class_config_path: Path, class_config: ClassConfig) -> Non
         "curriculum": {
             "hk1": list(class_config.hk1),
             "hk2": list(class_config.hk2),
-            "no_gpa": list(class_config.no_gpa),
         },
         "credit_overrides": overrides_payload,
     }
@@ -436,23 +457,20 @@ def ensure_class_config(
 ) -> tuple[ClassConfig, bool]:
     """Load an existing class config or auto-create a starter TOML if absent.
 
-    Places 'numeric' courses in hk1 and 'pass_fail' courses in no_gpa by default.
+    Places all newly imported courses (both numeric and pass_fail) into hk1 by default;
+    pass_fail courses are separated into hk1_no_gpa/hk2_no_gpa at runtime via courses.toml.
     Never overwrites an existing file.
     """
     if class_config_path.exists():
         return load_class_config(class_config_path), False
 
     hk1: list[str] = []
-    no_gpa: list[str] = []
     seen: set[str] = set()
-    for code, score_type in course_types or []:
+    for code, _score_type in course_types or []:
         if not code or code in seen:
             continue
         seen.add(code)
-        if score_type == "pass_fail":
-            no_gpa.append(code)
-        else:
-            hk1.append(code)
+        hk1.append(code)
 
     created_cfg = ClassConfig(
         class_key=class_key,
@@ -465,11 +483,44 @@ def ensure_class_config(
         year_header="Cả năm",
         hk1=hk1,
         hk2=[],
-        no_gpa=no_gpa,
+        no_gpa=[],
         credit_overrides={},
     )
     save_class_config(class_config_path, created_cfg)
     return created_cfg, True
+
+
+def update_class_curriculum(
+    class_config_path: Path,
+    class_key: str,
+    *,
+    hk1: list[str] | None = None,
+    hk2: list[str] | None = None,
+) -> ClassConfig:
+    """Update hk1 and/or hk2 course lists in classes/<class_key>.toml preserving order."""
+    cfg, _ = ensure_class_config(class_config_path, class_key)
+
+    def _dedup(codes: list[str]) -> list[str]:
+        out: list[str] = []
+        seen: set[str] = set()
+        for c in codes:
+            cleaned = c.strip()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                out.append(cleaned)
+        return out
+
+    if hk1 is not None:
+        cfg.hk1 = _dedup(hk1)
+        hk1_set = set(cfg.hk1)
+        cfg.hk2 = [c for c in cfg.hk2 if c not in hk1_set]
+    if hk2 is not None:
+        cfg.hk2 = _dedup(hk2)
+        hk2_set = set(cfg.hk2)
+        cfg.hk1 = [c for c in cfg.hk1 if c not in hk2_set]
+    cfg.no_gpa = []
+    save_class_config(class_config_path, cfg)
+    return cfg
 
 
 def ensure_local_configs(root_dir: Path) -> list[Path]:

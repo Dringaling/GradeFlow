@@ -256,21 +256,23 @@ def test_exporter_keeps_hk1_column_but_excludes_pass_fail_from_gpa_and_credits(t
     template_path = REPO_ROOT / "templates" / "output_template.xlsx"
     out_cfg = OutputConfig("values", False, "{class_key}_{date}_{count:02d}.xlsx", "{class_key}", False, ["group_no", "full_name", "student_id"])
     out_values = export_class_report(report, template_path, tmp_path / "out_v", out_cfg, mode_override="values", date_str="20260101")
+    # On 17-col split template: G:H = MON_NUM (hk1_gpa), I:J = blank hk2 placeholder, K:L = MON_PF (hk1_no_gpa, green).
     wb_v = load_workbook(out_values, data_only=False)
     ws_v = wb_v.active
-    assert ws_v.cell(4, 7).value == "Môn PF"
-    assert ws_v.cell(5, 8).value is None
-    assert ws_v.cell(6, 8).value == "Đ"
-    assert ws_v.cell(4, 9).value == "Môn Số"
-    assert ws_v.cell(5, 10).value == 3
-    assert ws_v.cell(6, 10).value == 8.0
+    assert ws_v.cell(4, 7).value == "Môn Số"
+    assert ws_v.cell(5, 8).value == 3
+    assert ws_v.cell(6, 8).value == 8.0
+    assert ws_v.cell(4, 11).value == "Môn PF"
+    assert ws_v.cell(4, 11).fill.fgColor.rgb == "FFC2D69B"
+    assert ws_v.cell(5, 12).value is None
+    assert ws_v.cell(6, 12).value == "Đ"
     wb_v.close()
 
     out_formula = export_class_report(report, template_path, tmp_path / "out_f", out_cfg, mode_override="formula", date_str="20260101")
     wb_f = load_workbook(out_formula, data_only=False)
     ws_f = wb_f.active
-    assert ws_f.cell(5, 8).value is None
-    assert ws_f.cell(5, 10).value == 3
+    assert ws_f.cell(5, 8).value == 3
+    assert ws_f.cell(5, 12).value is None
     wb_f.close()
 
 

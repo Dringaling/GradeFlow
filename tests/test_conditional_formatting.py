@@ -107,10 +107,11 @@ def test_numeric_and_pass_fail_right_columns_get_yellow_red_bold_cf_rules(tmp_pa
             cf_map = _extract_cf_map(ws)
             assert "H6 J6 L6" not in cf_map
 
-            # Expected exact set of CF sqrefs: right columns H(N1), J(PF_HK1), L(N2), N(PF_NG) for rows 6..8.
+            # Expected exact set of CF sqrefs on 17-col template:
+            # G:H=N1 (hk1_gpa), I:J=N2 (hk2_gpa), K:L=PF_HK1 (hk1_no_gpa), M:N=PF_NG (hk2_no_gpa).
             assert set(cf_map.keys()) == {"H6:H8", "J6:J8", "L6:L8", "N6:N8"}
 
-            for col_letter in ("H", "L"):
+            for col_letter in ("H", "J"):
                 rules = cf_map[f"{col_letter}6:{col_letter}8"]
                 assert len(rules) == 1
                 rule = rules[0]
@@ -122,7 +123,7 @@ def test_numeric_and_pass_fail_right_columns_get_yellow_red_bold_cf_rules(tmp_pa
                 assert rule.dxf.fill.fgColor.rgb == "FFFFFF00"
                 assert rule.dxf.fill.bgColor.rgb == "FFFFFF00"
 
-            for col_letter in ("J", "N"):
+            for col_letter in ("L", "N"):
                 rules = cf_map[f"{col_letter}6:{col_letter}8"]
                 assert len(rules) == 1
                 rule = rules[0]

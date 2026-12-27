@@ -183,9 +183,9 @@ def test_handle_import_auto_creates_missing_class_config_and_preserves_existing(
     assert class_cfg_path.is_file()
     cfg = load_class_config(class_cfg_path)
     assert cfg.class_key == "NEWCLS"
-    assert cfg.hk1 == ["NUM01"]
+    assert cfg.hk1 == ["NUM01", "PF01"]
     assert cfg.hk2 == []
-    assert cfg.no_gpa == ["PF01"]
+    assert cfg.no_gpa == []
 
     # Existing config must never be overwritten.
     custom = ClassConfig(class_key="NEWCLS", display_title="Custom Title", hk1=["CUSTOM"], hk2=[], no_gpa=[])

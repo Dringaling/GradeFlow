@@ -9,9 +9,10 @@ hk2_header = "TBC Kỳ 2"
 year_header = "Cả năm"
 
 [curriculum]
+# Phân bổ môn theo kỳ và thứ tự cột (có thể chỉnh nhanh ở mục 7 trên menu).
+# Các môn pass_fail (không tính TBC) được tự động nhận diện ở runtime từ config/courses.toml.
 hk1 = ["MON01", "MON02"]
 hk2 = ["MON03"]
-no_gpa = ["GDTC01"]
 
 [credit_overrides]
 # Khai báo khi Số ĐVHT của riêng lớp này khác với config/courses.toml
