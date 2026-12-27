@@ -96,7 +96,7 @@ def test_config_accepts_three_policies_and_updates_in_place_preserving_comments(
     from gradeflow.config import update_ungraded_policy
 
     rules_path = tmp_path / "rules.toml"
-    rules_path.write_text((REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    rules_path.write_text((REPO_ROOT / "config" / "rules.example.toml").read_text(encoding="utf-8"), encoding="utf-8")
 
     update_ungraded_policy(rules_path, "exclude_class_ungraded")
     loaded = load_rules_config(rules_path)
@@ -207,7 +207,7 @@ def test_interactive_menu_switches_ungraded_policy_and_loops_back(tmp_path: Path
     """Main menu displays current policy, opens fzf submenu with preview, saves rules.toml, and loops back."""
     (tmp_path / "config").mkdir()
     rules_path = tmp_path / "config" / "rules.toml"
-    shutil.copy2(REPO_ROOT / "config" / "rules.toml", rules_path)
+    shutil.copy2(REPO_ROOT / "config" / "rules.example.toml", rules_path)
     (tmp_path / "input" / "TEST1").mkdir(parents=True)
 
     calls: list[dict[str, object]] = []
@@ -241,7 +241,7 @@ def test_interactive_menu_switches_ungraded_policy_and_loops_back(tmp_path: Path
 def test_handle_all_prints_active_policy_and_menu_hint_without_confirm(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """handle_all announces active ungraded_policy and menu hint without prompting the user."""
     (tmp_path / "config").mkdir()
-    shutil.copy2(REPO_ROOT / "config" / "rules.toml", tmp_path / "config" / "rules.toml")
+    shutil.copy2(REPO_ROOT / "config" / "rules.example.toml", tmp_path / "config" / "rules.toml")
     (tmp_path / "input" / "TEST1").mkdir(parents=True)
 
     with (

@@ -75,7 +75,7 @@ def test_interactive_main_menu_and_export_mode_pass_preview_cmd(tmp_path: Path) 
     (tmp_path / "input" / "TEST1").mkdir(parents=True)
     (tmp_path / "input" / "TEST1" / "sheet.xlsx").write_bytes(b"xlsx")
     (tmp_path / "config" / "rules.toml").write_text(
-        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        (REPO_ROOT / "config" / "rules.example.toml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
 
@@ -102,7 +102,7 @@ def test_main_menu_rows_align_with_fixed_width_truncated_key_column(tmp_path: Pa
     (tmp_path / "config").mkdir(parents=True)
     (tmp_path / "input" / "TEST1").mkdir(parents=True)
     (tmp_path / "config" / "rules.toml").write_text(
-        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        (REPO_ROOT / "config" / "rules.example.toml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
 

@@ -277,7 +277,7 @@ def test_exporter_keeps_hk1_column_but_excludes_pass_fail_from_gpa_and_credits(t
 def _prepare_cli_workspace(tmp_path: Path) -> Path:
     (tmp_path / "config" / "classes").mkdir(parents=True)
     (tmp_path / "config" / "rules.toml").write_text(
-        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        (REPO_ROOT / "config" / "rules.example.toml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     save_courses_catalog(

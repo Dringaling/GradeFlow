@@ -258,7 +258,7 @@ def test_tier2_relative_match_blocks_number_mismatch_and_requires_confirmation(t
     # Build a workspace to test interactive confirmation, non-TTY skip, and --yes auto-accept.
     (tmp_path / "config").mkdir(parents=True)
     (tmp_path / "config" / "rules.toml").write_text(
-        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        (REPO_ROOT / "config" / "rules.example.toml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     save_courses_catalog(tmp_path / "config" / "courses.toml", catalog)
@@ -312,7 +312,7 @@ def test_courses_cli_and_tui_edit_credits_and_output_alias(
     """`gradeflow courses` CLI and TUI support editing credits and output_alias ('Sửa tên môn trên báo cáo đầu ra')."""
     (tmp_path / "config" / "classes").mkdir(parents=True)
     (tmp_path / "config" / "rules.toml").write_text(
-        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        (REPO_ROOT / "config" / "rules.example.toml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     save_courses_catalog(
@@ -370,7 +370,7 @@ def test_class_placeholder_columns_render_and_promote_on_import(tmp_path: Path) 
     (tmp_path / "config" / "classes").mkdir(parents=True)
     (tmp_path / "input" / "XNTEST").mkdir(parents=True)
     (tmp_path / "config" / "rules.toml").write_text(
-        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        (REPO_ROOT / "config" / "rules.example.toml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     save_courses_catalog(
@@ -410,7 +410,7 @@ def test_interactive_extract_prompts_for_missing_credits_or_pass_fail(tmp_path: 
     """When interactive extract-example leaves a numeric course without credits, user can set ĐVHT or pass_fail immediately."""
     (tmp_path / "config" / "classes").mkdir(parents=True)
     (tmp_path / "config" / "rules.toml").write_text(
-        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        (REPO_ROOT / "config" / "rules.example.toml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     save_courses_catalog(

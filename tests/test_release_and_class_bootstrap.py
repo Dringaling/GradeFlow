@@ -118,7 +118,7 @@ def test_handle_import_auto_creates_missing_class_config_and_preserves_existing(
     """handle_import creates config/classes/<class_key>.toml when absent, never overwriting existing."""
     (tmp_path / "config" / "classes").mkdir(parents=True)
     (tmp_path / "config" / "rules.toml").write_text(
-        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        (REPO_ROOT / "config" / "rules.example.toml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     save_courses_catalog(tmp_path / "config" / "courses.toml", {})
@@ -157,7 +157,7 @@ def test_handle_export_auto_creates_missing_class_config_from_db(tmp_path: Path)
         (REPO_ROOT / "templates" / "output_template.xlsx").read_bytes()
     )
     (tmp_path / "config" / "rules.toml").write_text(
-        (REPO_ROOT / "config" / "rules.toml").read_text(encoding="utf-8"),
+        (REPO_ROOT / "config" / "rules.example.toml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     save_courses_catalog(
