@@ -31,7 +31,7 @@ from gradeflow.db import (
     list_unresolved_anomalies,
     upsert_manual_override,
 )
-from gradeflow.errors import GradeFlowError, ParserError, UserCancelledError
+from gradeflow.errors import ExportError, GradeFlowError, ParserError, UserCancelledError
 from gradeflow.exporter import export_class_report
 from gradeflow.importer import (
     ConflictItem,
@@ -786,7 +786,7 @@ def handle_export(
     mode_override: str | None = None,
     root_dir: Path | None = None,
     no_open: bool = False,
-) -> Path:
+) -> Path | None:
     """Calculate GPA and export the class summary workbook."""
     base_dir = root_dir if root_dir is not None else Path.cwd()
     rules = load_rules_config(base_dir / "config" / "rules.toml")
@@ -818,6 +818,40 @@ def handle_export(
         else:
             class_cfg = load_class_config(class_config_path)
 
+        db_courses_map = list_courses(conn)
+        assigned_codes = set(class_cfg.hk1) | set(class_cfg.hk2)
+        unassigned_codes = sorted(code for code in db_courses_map if code not in assigned_codes)
+        if unassigned_codes:
+            item_lines = []
+            for u_code in unassigned_codes:
+                if u_code in catalog:
+                    u_name = catalog[u_code].display_name or catalog[u_code].official_name
+                else:
+                    row = db_courses_map[u_code]
+                    u_name = str(row["display_name"] or row["official_name"] or u_code)
+                item_lines.append(f"- {u_code} — {u_name}")
+            if not sys.stdin.isatty():
+                raise ExportError(
+                    cli_messages.EXPORT_UNASSIGNED_COURSES_CLI_ERROR.format(
+                        class_key=class_key,
+                        codes=", ".join(unassigned_codes),
+                    )
+                )
+            notice_lines = [
+                cli_messages.EXPORT_UNASSIGNED_COURSES_LINES[0].format(class_key=class_key),
+                *item_lines,
+                cli_messages.EXPORT_UNASSIGNED_COURSES_LINES[2],
+                cli_messages.EXPORT_UNASSIGNED_COURSES_LINES[3],
+            ]
+            print_notice_box(
+                notice_lines,
+                title=cli_messages.EXPORT_UNASSIGNED_COURSES_TITLE,
+                tone="warn",
+            )
+            conn.close()
+            handle_curriculum(class_key=class_key, root_dir=base_dir)
+            return None
+
         roster_ids: set[str] | None = None
         if class_cfg.filter_by_roster:
             roster_rows = _load_optional_roster(base_dir / rules.paths.input_dir / class_key)
@@ -825,7 +859,6 @@ def handle_export(
 
         blank_unconfigured_courses: set[str] = set()
         if sys.stdin.isatty():
-            db_courses_map = list_courses(conn)
             missing_catalog_codes: list[str] = []
             unconfigured_invalid_codes: list[str] = []
             seen_export_missing: set[str] = set()

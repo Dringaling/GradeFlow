@@ -363,6 +363,17 @@ EXPORT_UNCONFIGURED_BLANK_CONFIRM = (
     "Các môn [{codes}] chưa có trong config/courses.toml (chưa có file điểm input) và chưa có ĐVHT. "
     "Vẫn xuất file với các cột môn này để trống dữ liệu (giữ đủ cột đúng học kỳ, không thêm vào courses.toml)?"
 )
+EXPORT_UNASSIGNED_COURSES_TITLE = "PHÁT HIỆN MÔN HỌC MỚI CHƯA ĐƯỢC GÁN HỌC KỲ"
+EXPORT_UNASSIGNED_COURSES_LINES = (
+    "Các môn học sau mới được thêm vào lớp {class_key} nhưng chưa nằm trong Học kỳ 1 hay Học kỳ 2:",
+    "{items}",
+    "Cần gán mỗi môn vào một học kỳ trước khi xuất bảng điểm.",
+    "Hệ thống đang chuyển hướng sang mục 7 (Cấu hình môn học theo học kỳ) để bạn thao tác.",
+)
+EXPORT_UNASSIGNED_COURSES_CLI_ERROR = (
+    "Các môn học sau của lớp {class_key} chưa được gán vào Học kỳ 1 hoặc Học kỳ 2: {codes}. "
+    "Hãy chạy 'gradeflow curriculum {class_key}' (hoặc mở mục 7) để gán học kỳ trước khi xuất file."
+)
 OPEN_FOLDER_FALLBACK = "  [Ghi chú] Không thể tự mở trình quản lý tệp trên môi trường này. Đường dẫn thư mục: {path}"
 
 CURRICULUM_SUBMENU_HEADER = "Cấu hình môn học theo học kỳ cho lớp {class_key} (HK1: {hk1_count} môn | HK2: {hk2_count} môn):"

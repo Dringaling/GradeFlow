@@ -57,7 +57,7 @@ def _create_minimal_score_sheet(file_path: Path) -> Path:
     ws = wb.active
     ws.cell(1, 1, "BẢNG ĐIỂM HỌC PHẦN")
     ws.cell(2, 1, "HỌC PHẦN: TOÁN CAO CẤP")
-    ws.cell(3, 1, "ĐỐI TƯỢNG: MATH01_2025_TEST1")
+    ws.cell(3, 1, "ĐỐI TƯỢNG: MATH01.2526.TEST1")
     ws.cell(5, 1, "STT")
     ws.cell(5, 2, "Mã SV")
     ws.cell(5, 3, "Họ và tên")
