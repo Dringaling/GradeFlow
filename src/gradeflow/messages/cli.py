@@ -197,6 +197,12 @@ EXPORT_MODE_PREVIEWS = {
 NO_ANOMALIES = "Không có cảnh báo nào chưa xử lý cho lớp {class_key}."
 EXAMPLE_DIR_MISSING = "Không tìm thấy thư mục mẫu '{path}'."
 NO_EXAMPLE_FILES = "Không có file .xlsx nào trong '{path}'."
+EXAMPLE_SKIPPED_NOTICE_TITLE = "BỎ QUA FILE BÁO CÁO MẪU — DÙNG MẪU SẴN CÓ CỦA HỆ THỐNG"
+EXAMPLE_SKIPPED_NOTICE_LINES = (
+    "Đã bỏ qua file báo cáo mẫu '{file_name}' do lỗi cấu trúc so với template.",
+    "Lý do: {reason}",
+    "Hệ thống sẽ tiếp tục xuất báo cáo bằng file mẫu sẵn có của hệ thống ({template_name}).",
+)
 
 COURSES_LIST_HEADER = "Danh sách môn học lớp {class_key} (dùng chung toàn hệ thống trong courses.toml):"
 COURSES_DETAIL_HEADER = (

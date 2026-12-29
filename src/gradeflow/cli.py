@@ -31,7 +31,7 @@ from gradeflow.db import (
     list_unresolved_anomalies,
     upsert_manual_override,
 )
-from gradeflow.errors import GradeFlowError, UserCancelledError
+from gradeflow.errors import GradeFlowError, ParserError, UserCancelledError
 from gradeflow.exporter import export_class_report
 from gradeflow.importer import (
     ConflictItem,
@@ -48,6 +48,7 @@ from gradeflow.parsers.output_example import (
     CreditConflict,
     extract_example_credits,
     plan_example_credit_updates,
+    validate_example_against_template,
 )
 from gradeflow.parsers.roster import parse_roster
 from gradeflow.parsers.score_sheet import parse_score_sheet
@@ -543,7 +544,33 @@ def handle_extract_example(
         if len(files) == 1
         else Path(fzf_select_one([str(p) for p in files], prompt="Chọn file mẫu: ", root_dir=base_dir))
     )
-    extracted = extract_example_credits(chosen_file, credit_label_regex=rules.output_example.credit_label_regex)
+    template_path = base_dir / rules.paths.template_path
+    try:
+        if template_path.is_file():
+            extracted = validate_example_against_template(
+                chosen_file,
+                template_path,
+                credit_label_regex=rules.output_example.credit_label_regex,
+            )
+        else:
+            extracted = extract_example_credits(
+                chosen_file,
+                credit_label_regex=rules.output_example.credit_label_regex,
+            )
+    except ParserError as exc:
+        print_notice_box(
+            [
+                line.format(
+                    file_name=chosen_file.name,
+                    reason=str(exc),
+                    template_name=template_path.name,
+                )
+                for line in cli_messages.EXAMPLE_SKIPPED_NOTICE_LINES
+            ],
+            title=cli_messages.EXAMPLE_SKIPPED_NOTICE_TITLE,
+            tone="warn",
+        )
+        return 0
     catalog_path = base_dir / rules.paths.courses_catalog
     catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
 

@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 
 from gradeflow.config import CourseEntry
 from gradeflow.errors import ParserError
@@ -148,6 +149,163 @@ def extract_example_credits(
         return results
     finally:
         workbook.close()
+
+
+def _locate_header_and_credit_rows(
+    sheet,
+    *,
+    file_name: str,
+    credit_label_regex: str,
+) -> tuple[int, int]:
+    """Locate the student header row and ĐVHT credit row on a worksheet."""
+    header_row: int | None = None
+    for row_idx in range(1, min(sheet.max_row, 30) + 1):
+        row_keys = [
+            normalize_match_key(sheet.cell(row_idx, col_idx).value)
+            for col_idx in range(1, min(sheet.max_column, 30) + 1)
+        ]
+        if any(k in ("ma sv", "masv") for k in row_keys) and any(
+            "ho va ten" in k or k == "ho ten" for k in row_keys
+        ):
+            header_row = row_idx
+            break
+
+    if header_row is None:
+        raise ParserError(parser_messages.MISSING_STUDENT_HEADER.format(file_name=file_name))
+
+    credit_regex = re.compile(credit_label_regex)
+    credit_row: int | None = None
+    for candidate_row in range(header_row + 1, min(sheet.max_row, header_row + 3) + 1):
+        for col_idx in range(1, min(sheet.max_column, 15) + 1):
+            cell_text = clean_cell_text(sheet.cell(candidate_row, col_idx).value)
+            if cell_text and credit_regex.search(cell_text):
+                credit_row = candidate_row
+                break
+        if credit_row is not None:
+            break
+
+    if credit_row is None:
+        raise ParserError(parser_messages.MISSING_CREDIT_ROW.format(file_name=file_name))
+
+    return header_row, credit_row
+
+
+def _find_merged_course_pairs(sheet, header_row: int) -> list[tuple[int, int]]:
+    """Return sorted 2-column merged course header ranges on header_row before TBC/cả năm."""
+    stop_col = sheet.max_column + 1
+    for col_idx in range(1, sheet.max_column + 1):
+        key = normalize_match_key(sheet.cell(header_row, col_idx).value)
+        if key.startswith("tbc") or "ca nam" in key:
+            stop_col = min(stop_col, col_idx)
+
+    return sorted(
+        (
+            (rng.min_col, rng.max_col)
+            for rng in sheet.merged_cells.ranges
+            if rng.min_row == header_row
+            and rng.max_row == header_row
+            and (rng.max_col - rng.min_col + 1) == 2
+            and rng.max_col < stop_col
+        ),
+        key=lambda pair: pair[0],
+    )
+
+
+def validate_example_against_template(
+    file_path: Path,
+    template_path: Path,
+    *,
+    credit_label_regex: str = DEFAULT_CREDIT_LABEL_REGEX,
+) -> list[ExampleCourseCredit]:
+    """Validate an output_example workbook strictly against the system template layout.
+
+    Verifies header row, ĐVHT row, A-F base column headers, and that merged 2-column
+    course headers start at or after the template's first course column (col G / 7).
+    Raises ParserError in Vietnamese on any readability or structural mismatch.
+    """
+    if not file_path.exists():
+        raise ParserError(parser_messages.FILE_NOT_FOUND.format(path=file_path))
+
+    try:
+        tpl_wb = load_workbook(template_path, data_only=True)
+    except Exception as exc:
+        raise ParserError(
+            parser_messages.UNREADABLE_WORKBOOK.format(path=template_path, detail=str(exc))
+        ) from exc
+
+    try:
+        tpl_sheet = tpl_wb.active
+        tpl_header_row, tpl_credit_row = _locate_header_and_credit_rows(
+            tpl_sheet,
+            file_name=template_path.name,
+            credit_label_regex=credit_label_regex,
+        )
+        tpl_pairs = _find_merged_course_pairs(tpl_sheet, tpl_header_row)
+        tpl_course_start_col = tpl_pairs[0][0] if tpl_pairs else 7
+        tpl_base_headers = [
+            clean_cell_text(tpl_sheet.cell(tpl_header_row, col_idx).value)
+            for col_idx in range(1, tpl_course_start_col)
+        ]
+    finally:
+        tpl_wb.close()
+
+    try:
+        ex_wb = load_workbook(file_path, data_only=True)
+    except Exception as exc:
+        raise ParserError(
+            parser_messages.UNREADABLE_WORKBOOK.format(path=file_path, detail=str(exc))
+        ) from exc
+
+    try:
+        ex_sheet = ex_wb.active
+        ex_header_row, ex_credit_row = _locate_header_and_credit_rows(
+            ex_sheet,
+            file_name=file_path.name,
+            credit_label_regex=credit_label_regex,
+        )
+        if ex_header_row != tpl_header_row:
+            raise ParserError(
+                parser_messages.EXAMPLE_HEADER_ROW_MISMATCH.format(
+                    file_name=file_path.name,
+                    actual_row=ex_header_row,
+                    expected_row=tpl_header_row,
+                )
+            )
+        if ex_credit_row != tpl_credit_row:
+            raise ParserError(
+                parser_messages.EXAMPLE_CREDIT_ROW_MISMATCH.format(
+                    file_name=file_path.name,
+                    actual_row=ex_credit_row,
+                    expected_row=tpl_credit_row,
+                )
+            )
+        for col_idx, expected_raw in enumerate(tpl_base_headers, start=1):
+            actual_raw = clean_cell_text(ex_sheet.cell(ex_header_row, col_idx).value)
+            if normalize_match_key(actual_raw) != normalize_match_key(expected_raw):
+                raise ParserError(
+                    parser_messages.EXAMPLE_BASE_COLUMN_MISMATCH.format(
+                        file_name=file_path.name,
+                        col_letter=get_column_letter(col_idx),
+                        row=ex_header_row,
+                        actual_label=actual_raw or "(trống)",
+                        expected_label=expected_raw,
+                    )
+                )
+        ex_pairs = _find_merged_course_pairs(ex_sheet, ex_header_row)
+        if not ex_pairs:
+            raise ParserError(parser_messages.MISSING_COURSE_MERGES.format(file_name=file_path.name))
+        if ex_pairs[0][0] < tpl_course_start_col:
+            raise ParserError(
+                parser_messages.EXAMPLE_COURSE_COL_MISMATCH.format(
+                    file_name=file_path.name,
+                    actual_col=get_column_letter(ex_pairs[0][0]),
+                    expected_col=get_column_letter(tpl_course_start_col),
+                )
+            )
+    finally:
+        ex_wb.close()
+
+    return extract_example_credits(file_path, credit_label_regex=credit_label_regex)
 
 
 @dataclass(frozen=True)
