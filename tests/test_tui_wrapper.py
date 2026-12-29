@@ -164,7 +164,7 @@ def test_fzf_main_and_sub_headers_and_3layer_keycaps(tmp_path: Path) -> None:
         assert "38;2;239;238;236" in hdr_one
         assert " Alt+↑/↓ " in hdr_one
         assert "\n\n" in hdr_one  # blank line separating header and prominent hint bar
-        assert hdr_one.endswith("\n")  # blank line separating hint bar and menu items
+        assert hdr_one.splitlines()[-1] == " "  # non-strippable blank row separating hint bar and menu items
 
         fzf_select_multi(["a\tItem"], header="Chọn môn HK1", tall=True, root_dir=tmp_path)
         cmd_multi = mock_run.call_args[0][0]

@@ -400,7 +400,9 @@ def _compose_fzf_header(
         parts.append(styled_header)
         parts.append("")
     parts.append(styled_hint)
-    parts.append("")
+    # Use a single space rather than "" so fzf does not strip a trailing newline
+    # and always renders a real blank row separating the hint bar from the menu.
+    parts.append(" " if not column_header else "")
     if column_header:
         parts.append(column_header)
     return "\n".join(parts)
