@@ -1,4 +1,4 @@
-"""Failed-first tests for the shared fzf/gum TUI wrapper (SLS08 palette)."""
+"""Failed-first tests for the shared fzf/gum TUI wrapper (MIA16 palette)."""
 
 from pathlib import Path
 import subprocess
@@ -9,6 +9,7 @@ import pytest
 from gradeflow.errors import CliDependencyError, UserCancelledError
 from gradeflow.tui_fzf import (
     build_themed_env,
+    format_notice_box,
     fzf_select_one,
     gum_confirm,
     resolve_binary_path,
@@ -35,13 +36,41 @@ def test_resolve_binary_missing_raises_vietnamese_error(tmp_path: Path) -> None:
     assert "install.sh" in str(exc_info.value)
 
 
-def test_build_themed_env_includes_sls08_colors() -> None:
-    """Themed subprocess env injects SLS08 palette for both gum and fzf."""
+def test_build_themed_env_includes_mia16_colors() -> None:
+    """Themed subprocess env injects full MIA16 palette for both gum and fzf."""
     env = build_themed_env({"PATH": "/usr/bin"})
     assert "FZF_DEFAULT_OPTS" in env
-    assert "#0d2b45" in env["FZF_DEFAULT_OPTS"]
-    assert env["GUM_CONFIRM_SELECTED_BACKGROUND"] == "#d08159"
-    assert env["GUM_CHOOSE_CURSOR_FOREGROUND"] == "#ffd4a3"
+    opts = env["FZF_DEFAULT_OPTS"]
+    for token in (
+        "bg:#0e0d0d",
+        "bg+:#232934",
+        "hl:#e9c786",
+        "header:#b2ccd6",
+        "header-bg:#232934",
+        "border:#56729d",
+        "separator:#4f4e4d",
+        "label:#b2ccd6",
+        "query:#efeeec",
+        "gutter:#0e0d0d",
+        "pointer:#cb66b8",
+        "marker:#cb66b8",
+        "spinner:#cb66b8",
+        "prompt:#66a5d2",
+        "info:#9b9a98",
+    ):
+        assert token in opts, f"Missing fzf color token: {token}"
+
+    assert env["GUM_INPUT_CURSOR_FOREGROUND"] == "#cb66b8"
+    assert env["GUM_INPUT_PROMPT_FOREGROUND"] == "#66a5d2"
+    assert env["GUM_INPUT_PLACEHOLDER_FOREGROUND"] == "#4f4e4d"
+    assert env["GUM_CHOOSE_CURSOR_FOREGROUND"] == "#cb66b8"
+    assert env["GUM_CHOOSE_SELECTED_FOREGROUND"] == "#e9c786"
+    assert env["GUM_CHOOSE_HEADER_FOREGROUND"] == "#b2ccd6"
+    assert env["GUM_CONFIRM_PROMPT_FOREGROUND"] == "#66a5d2"
+    assert env["GUM_CONFIRM_SELECTED_BACKGROUND"] == "#42378a"
+    assert env["GUM_CONFIRM_SELECTED_FOREGROUND"] == "#efeeec"
+    assert env["GUM_SPIN_SPINNER_FOREGROUND"] == "#cb66b8"
+    assert env["GUM_SPIN_TITLE_FOREGROUND"] == "#b2ccd6"
 
 
 def test_fzf_cancel_raises_user_cancelled() -> None:
@@ -69,49 +98,98 @@ def test_gum_confirm_returns_boolean() -> None:
             assert gum_confirm("Xác nhận?") is False
 
 
-def test_fzf_header_and_command_keys_use_prominent_sls08_ansi_styling(tmp_path: Path) -> None:
-    """fzf menus enable --ansi, use bright SLS08 header colors, and highlight shortcut keys in SLS08 keycaps."""
+def test_fzf_main_and_sub_headers_and_3layer_keycaps(tmp_path: Path) -> None:
+    """Main header uses ACCENT_BG banner, sub-header uses BG_SURFACE, and hints use 3-layer MIA16 keycaps."""
     from gradeflow.tui_fzf import (
         FZF_COLOR_SCHEME,
-        SLS08_5,
-        SLS08_6,
+        MIA16_ACCENT_BG,
+        MIA16_BG_SURFACE,
+        MIA16_HEADER_SUB,
+        MIA16_TEXT_PRIMARY,
         fzf_select_multi,
-        style_fzf_header_title,
+        style_fzf_header_main,
+        style_fzf_header_sub,
         style_fzf_hint,
     )
 
-    assert f"header:{SLS08_6}" in FZF_COLOR_SCHEME
-    env = build_themed_env({"PATH": "/usr/bin"})
-    assert env["GUM_CHOOSE_HEADER_FOREGROUND"] == SLS08_6
+    assert f"header:{MIA16_HEADER_SUB}" in FZF_COLOR_SCHEME
+    assert f"header-bg:{MIA16_BG_SURFACE}" in FZF_COLOR_SCHEME
+    assert MIA16_ACCENT_BG == "#42378a"
+    assert MIA16_TEXT_PRIMARY == "#efeeec"
 
-    # Main header title styled in bold SLS08_5 (#ffaa5e -> 255;170;94).
-    styled_title = style_fzf_header_title("Chọn thao tác GradeFlow:")
-    assert "38;2;255;170;94" in styled_title
-    assert "Chọn thao tác GradeFlow:" in styled_title
+    # Main header: ACCENT_BG (66;55;138) + bold TEXT_PRIMARY (239;238;236)
+    styled_main = style_fzf_header_main("Chọn thao tác GradeFlow:")
+    assert "48;2;66;55;138" in styled_main
+    assert "38;2;239;238;236" in styled_main
+    assert "Chọn thao tác GradeFlow:" in styled_main
 
-    # Shortcut keys styled in SLS08_0 (#0d2b45 -> 13;43;69) on SLS08_6 (#ffd4a3 -> 255;212;163) without splitting Alt+↑/↓.
-    styled_hint = style_fzf_hint("↑/↓: chọn lệnh • Enter: thực hiện • Alt+↑/↓: đọc mô tả • Esc: quay lại")
-    assert "38;2;13;43;69;48;2;255;212;163m Alt+↑/↓ " in styled_hint
-    assert "38;2;13;43;69;48;2;255;212;163m Enter " in styled_hint
-    assert "38;2;13;43;69;48;2;255;212;163m Esc " in styled_hint
-    assert SLS08_5 == "#ffaa5e"
+    # Sub-header: BG_SURFACE (35;41;52) + HEADER_SUB (178;204;214)
+    styled_sub = style_fzf_header_sub("Danh sách môn học")
+    assert "48;2;35;41;52" in styled_sub
+    assert "38;2;178;204;214" in styled_sub
+    assert "Danh sách môn học" in styled_sub
+
+    # 3 keys -> strong keycap: KEY_WARN bg (233;199;134) + bold BG_BASE fg (14;13;13) on BG_SURFACE (35;41;52)
+    styled_strong = style_fzf_hint("↑/↓: chọn lệnh • Enter: thực hiện • Esc: quay lại")
+    assert "48;2;35;41;52" in styled_strong
+    assert "38;2;14;13;13" in styled_strong
+    assert "48;2;233;199;134" in styled_strong
+    assert " ↑/↓ " in styled_strong
+    assert " Enter " in styled_strong
+    assert " Esc " in styled_strong
+
+    # 4+ keys -> subtle keycap: ACCENT_BG bg (66;55;138) + bold KEY_WARN fg (233;199;134) without splitting Alt+↑/↓
+    styled_subtle = style_fzf_hint("↑/↓: chọn lệnh • Enter: thực hiện • Alt+↑/↓: đọc mô tả • Esc: quay lại")
+    assert "48;2;35;41;52" in styled_subtle
+    assert "38;2;233;199;134" in styled_subtle
+    assert "48;2;66;55;138" in styled_subtle
+    assert " Alt+↑/↓ " in styled_subtle
 
     fake_res = subprocess.CompletedProcess(args=["fzf"], returncode=0, stdout="a\tItem\n")
     with (
         patch("gradeflow.tui_fzf.resolve_binary_path", return_value=tmp_path / "fzf"),
         patch("gradeflow.tui_fzf.subprocess.run", return_value=fake_res) as mock_run,
     ):
-        fzf_select_one(["a\tItem"], header="Menu chính", preview_cmd="echo ok", root_dir=tmp_path)
+        fzf_select_one(
+            ["a\tItem"],
+            header="Menu chính",
+            header_level="main",
+            preview_cmd="echo ok",
+            root_dir=tmp_path,
+        )
         cmd_one = mock_run.call_args[0][0]
         assert "--ansi" in cmd_one
         hdr_one = cmd_one[cmd_one.index("--header") + 1]
-        assert "38;2;255;170;94" in hdr_one
-        assert "48;2;255;212;163m Alt+↑/↓ " in hdr_one
+        assert "48;2;66;55;138" in hdr_one
+        assert "38;2;239;238;236" in hdr_one
+        assert " Alt+↑/↓ " in hdr_one
+        assert "\n\n" in hdr_one  # blank line separating header and prominent hint bar
 
         fzf_select_multi(["a\tItem"], header="Chọn môn HK1", tall=True, root_dir=tmp_path)
         cmd_multi = mock_run.call_args[0][0]
         assert "--ansi" in cmd_multi
         hdr_multi = cmd_multi[cmd_multi.index("--header") + 1]
-        assert "38;2;255;170;94" in hdr_multi
-        assert "48;2;255;212;163m Tab " in hdr_multi
+        assert "48;2;35;41;52" in hdr_multi
+        assert "38;2;178;204;214" in hdr_multi
+        assert " Tab " in hdr_multi
+
+
+def test_format_notice_box_supports_mia16_tones_and_preserves_legacy_default() -> None:
+    """format_notice_box supports MIA16 semantic tones while preserving legacy 1;33 when tone is omitted."""
+    legacy = format_notice_box(["Nội dung"], title="TIÊU ĐỀ", use_color=True)
+    assert legacy.startswith("\033[1;33m")
+    assert legacy.endswith("\033[0m")
+
+    warn = format_notice_box(["Cảnh báo"], title="WARN", tone="warn", use_color=True)
+    assert "38;2;233;199;134" in warn
+    assert warn.endswith("\033[0m")
+
+    err = format_notice_box(["Lỗi"], title="ERROR", tone="error", use_color=True)
+    assert "38;2;219;125;89" in err
+
+    ok = format_notice_box(["Thành công"], title="OK", tone="success", use_color=True)
+    assert "38;2;127;186;92" in ok
+
+    info = format_notice_box(["Thông tin"], title="INFO", tone="info", use_color=True)
+    assert "38;2;102;165;210" in info
 

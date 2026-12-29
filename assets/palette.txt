@@ -1,0 +1,18 @@
+;Palette Name: MIA16
+;Colors: 16
+FF0e0d0d
+FF4f4e4d
+FF9b9a98
+FFefeeec
+FF232934
+FFb2ccd6
+FF5d2b26
+FFe9c786
+FF9e514d
+FFdb7d59
+FF00835e
+FF7fba5c
+FF56729d
+FF66a5d2
+FF42378a
+FFcb66b8

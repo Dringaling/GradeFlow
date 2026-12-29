@@ -433,7 +433,7 @@ def _print_course_global_notice(setting_label: str, code: str, name: str) -> Non
         line.format(setting_label=setting_label, code=code, name=name)
         for line in cli_messages.COURSES_GLOBAL_NOTICE_LINES
     ]
-    print_notice_box(lines, title=cli_messages.COURSES_GLOBAL_NOTICE_TITLE)
+    print_notice_box(lines, title=cli_messages.COURSES_GLOBAL_NOTICE_TITLE, tone="warn")
 
 
 def _prompt_credits_loop(base_dir: Path, *, placeholder: str = "2") -> float | None:

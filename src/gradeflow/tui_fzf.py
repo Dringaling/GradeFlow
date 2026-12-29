@@ -1,4 +1,4 @@
-"""Shared wrapper for bundled fzf and gum binaries styled with the SLS08 palette."""
+"""Shared wrapper for bundled fzf and gum binaries styled with the MIA16 palette."""
 
 from __future__ import annotations
 
@@ -17,23 +17,41 @@ import unicodedata
 from gradeflow.errors import CliDependencyError, UserCancelledError
 from gradeflow.messages import cli as cli_messages
 
-# SLS08 palette mirrored from scratch/gumtheme.sh for visual consistency.
-SLS08_0 = "#0d2b45"
-SLS08_1 = "#203c56"
-SLS08_2 = "#544e68"
-SLS08_3 = "#8d697a"
-SLS08_4 = "#d08159"
-SLS08_5 = "#ffaa5e"
-SLS08_6 = "#ffd4a3"
-SLS08_7 = "#ffecd6"
+# MIA16 semantic palette mirrored from assets/palette.txt and scratch/gumtheme.sh.
+MIA16_BG_BASE = "#0e0d0d"
+MIA16_BG_SURFACE = "#232934"
+MIA16_BORDER_MUTED = "#4f4e4d"
+MIA16_TEXT_MUTED = "#9b9a98"
+MIA16_TEXT_PRIMARY = "#efeeec"
+MIA16_HEADER_MAIN = "#66a5d2"
+MIA16_BORDER_ACTIVE = "#56729d"
+MIA16_HEADER_SUB = "#b2ccd6"
+MIA16_ACCENT_BG = "#42378a"
+MIA16_KEY_WARN = "#e9c786"
+MIA16_ACTION_ACTIVE = "#cb66b8"
+MIA16_SUCCESS_TEXT = "#7fba5c"
+MIA16_SUCCESS_BG = "#00835e"
+MIA16_ERROR_TEXT = "#db7d59"
+MIA16_ERROR_BORDER = "#9e514d"
+MIA16_ERROR_BG = "#5d2b26"
 
 FZF_COLOR_SCHEME = (
-    f"fg:{SLS08_7},bg:{SLS08_0},hl:{SLS08_5},fg+:{SLS08_0},bg+:{SLS08_6},hl+:{SLS08_4},"
-    f"info:{SLS08_6},prompt:{SLS08_5},pointer:{SLS08_6},marker:{SLS08_5},"
-    f"spinner:{SLS08_5},header:{SLS08_6},border:{SLS08_2}"
+    f"fg:{MIA16_TEXT_PRIMARY},bg:{MIA16_BG_BASE},hl:{MIA16_KEY_WARN},"
+    f"fg+:{MIA16_TEXT_PRIMARY},bg+:{MIA16_BG_SURFACE},hl+:{MIA16_KEY_WARN},"
+    f"info:{MIA16_TEXT_MUTED},prompt:{MIA16_HEADER_MAIN},"
+    f"pointer:{MIA16_ACTION_ACTIVE},marker:{MIA16_ACTION_ACTIVE},spinner:{MIA16_ACTION_ACTIVE},"
+    f"header:{MIA16_HEADER_SUB},header-bg:{MIA16_BG_SURFACE},"
+    f"border:{MIA16_BORDER_ACTIVE},separator:{MIA16_BORDER_MUTED},"
+    f"label:{MIA16_HEADER_SUB},query:{MIA16_TEXT_PRIMARY},gutter:{MIA16_BG_BASE}"
 )
 
 _HINT_KEY_RE = re.compile(r"(Alt\+↑/↓|↑/↓|Enter|Tab|Esc)")
+_NOTICE_TONE_COLORS = {
+    "warn": MIA16_KEY_WARN,
+    "error": MIA16_ERROR_TEXT,
+    "success": MIA16_SUCCESS_TEXT,
+    "info": MIA16_HEADER_MAIN,
+}
 
 
 def _hex_rgb(hex_color: str) -> tuple[int, int, int]:
@@ -47,6 +65,11 @@ def _ansi_fg(hex_color: str, *, bold: bool = False) -> str:
     return f"\033[{prefix}38;2;{r};{g};{b}m"
 
 
+def _ansi_bg(hex_color: str) -> str:
+    r, g, b = _hex_rgb(hex_color)
+    return f"\033[48;2;{r};{g};{b}m"
+
+
 def _ansi_badge(fg_hex: str, bg_hex: str, *, bold: bool = True) -> str:
     fr, fg, fb = _hex_rgb(fg_hex)
     br, bg, bb = _hex_rgb(bg_hex)
@@ -54,24 +77,62 @@ def _ansi_badge(fg_hex: str, bg_hex: str, *, bold: bool = True) -> str:
     return f"\033[{prefix}38;2;{fr};{fg};{fb};48;2;{br};{bg};{bb}m"
 
 
+def style_fzf_header_main(header: str) -> str:
+    """Style primary menu header as a prominent ACCENT_BG banner with bold TEXT_PRIMARY."""
+    banner = _ansi_badge(MIA16_TEXT_PRIMARY, MIA16_ACCENT_BG, bold=True)
+    return "\n".join(f"{banner}  {line}  \033[0m" for line in header.splitlines())
+
+
+def style_fzf_header_sub(header: str) -> str:
+    """Style sub-header lines on a BG_SURFACE bar with HEADER_SUB text."""
+    bar = _ansi_badge(MIA16_HEADER_SUB, MIA16_BG_SURFACE, bold=False)
+    return "\n".join(f"{bar} {line} \033[0m" for line in header.splitlines())
+
+
 def style_fzf_header_title(header: str) -> str:
-    """Style main menu header lines in bold vibrant SLS08_5 (#ffaa5e)."""
-    title_start = _ansi_fg(SLS08_5, bold=True)
-    return "\n".join(f"{title_start}{line}\033[0m" for line in header.splitlines())
+    """Alias for style_fzf_header_main kept for callers referencing the previous helper name."""
+    return style_fzf_header_main(header)
 
 
-def style_fzf_hint(hint: str) -> str:
-    """Highlight shortcut command keys (Tab, ↑/↓, Alt+↑/↓, Enter, Esc) as SLS08 keycap badges."""
-    text_fg = _ansi_fg(SLS08_7)
-    sep_fg = _ansi_fg(SLS08_4)
-    key_badge = _ansi_badge(SLS08_0, SLS08_6, bold=True)
+def style_fzf_hint(hint: str, *, mode: str = "auto") -> str:
+    """Render a 3-layer MIA16 keycap guidance bar mirroring scratch/gumtheme.sh.
 
-    def _replace_key(match: re.Match[str]) -> str:
-        return f"{key_badge} {match.group(1)} \033[0m{text_fg}"
+    - Layer 1: BG_SURFACE (#232934) background bar separating controls from data
+    - Layer 2: strong keycap (1-3 keys: KEY_WARN bg + bold BG_BASE fg) or
+      subtle keycap (4+ keys: ACCENT_BG bg + bold KEY_WARN fg)
+    - Layer 3: HEADER_SUB label, BORDER_ACTIVE colon, BORDER_MUTED dot separators
+    """
+    parts = [segment.strip() for segment in hint.replace("·", "•").split("•") if segment.strip()]
+    if not parts:
+        return hint
 
-    highlighted = _HINT_KEY_RE.sub(_replace_key, hint)
-    highlighted = highlighted.replace("•", f"{sep_fg}•{text_fg}")
-    return f"{text_fg}{highlighted}\033[0m"
+    resolved_mode = mode
+    if resolved_mode == "auto":
+        resolved_mode = "strong" if len(parts) <= 3 else "subtle"
+
+    bg_surf = _ansi_bg(MIA16_BG_SURFACE)
+    fg_sub = _ansi_fg(MIA16_HEADER_SUB)
+    fg_colon = _ansi_fg(MIA16_BORDER_ACTIVE)
+    fg_dot = _ansi_fg(MIA16_BORDER_MUTED)
+    if resolved_mode == "subtle":
+        key_style = _ansi_badge(MIA16_KEY_WARN, MIA16_ACCENT_BG, bold=True)
+    else:
+        key_style = _ansi_badge(MIA16_BG_BASE, MIA16_KEY_WARN, bold=True)
+
+    rendered_segments: list[str] = []
+    for part in parts:
+        if ":" in part:
+            key, label = part.split(":", 1)
+            key = key.strip()
+            label = label.strip()
+            rendered_segments.append(
+                f"{key_style} {key} \033[22m{bg_surf}{fg_colon}:{fg_sub} {label}"
+            )
+        else:
+            rendered_segments.append(f"{key_style} {part} \033[22m{bg_surf}")
+
+    separator = f"{bg_surf}{fg_dot} • "
+    return f"{bg_surf} {separator.join(rendered_segments)}{bg_surf} \033[0m"
 
 
 def _vendor_os_dir() -> str:
@@ -121,7 +182,7 @@ def resolve_binary_path(binary_name: str, *, root_dir: Path | None = None) -> Pa
 
 
 def build_themed_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
-    """Return a copy of the environment enriched with SLS08 gum/fzf color variables.
+    """Return a copy of the environment enriched with MIA16 gum/fzf color variables.
 
     Input:
         base_env: Optional base environment mapping (defaults to os.environ).
@@ -129,16 +190,17 @@ def build_themed_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
         New environment dict ready for subprocess.run.
     """
     env = dict(os.environ if base_env is None else base_env)
-    env.setdefault("GUM_INPUT_CURSOR_FOREGROUND", SLS08_6)
-    env.setdefault("GUM_INPUT_PROMPT_FOREGROUND", SLS08_5)
-    env.setdefault("GUM_CHOOSE_CURSOR_FOREGROUND", SLS08_6)
-    env.setdefault("GUM_CHOOSE_SELECTED_FOREGROUND", SLS08_6)
-    env.setdefault("GUM_CHOOSE_HEADER_FOREGROUND", SLS08_6)
-    env.setdefault("GUM_CONFIRM_PROMPT_FOREGROUND", SLS08_5)
-    env.setdefault("GUM_CONFIRM_SELECTED_BACKGROUND", SLS08_4)
-    env.setdefault("GUM_CONFIRM_SELECTED_FOREGROUND", SLS08_0)
-    env.setdefault("GUM_SPIN_SPINNER_FOREGROUND", SLS08_5)
-    env.setdefault("GUM_SPIN_TITLE_FOREGROUND", SLS08_5)
+    env.setdefault("GUM_INPUT_CURSOR_FOREGROUND", MIA16_ACTION_ACTIVE)
+    env.setdefault("GUM_INPUT_PROMPT_FOREGROUND", MIA16_HEADER_MAIN)
+    env.setdefault("GUM_INPUT_PLACEHOLDER_FOREGROUND", MIA16_BORDER_MUTED)
+    env.setdefault("GUM_CHOOSE_CURSOR_FOREGROUND", MIA16_ACTION_ACTIVE)
+    env.setdefault("GUM_CHOOSE_SELECTED_FOREGROUND", MIA16_KEY_WARN)
+    env.setdefault("GUM_CHOOSE_HEADER_FOREGROUND", MIA16_HEADER_SUB)
+    env.setdefault("GUM_CONFIRM_PROMPT_FOREGROUND", MIA16_HEADER_MAIN)
+    env.setdefault("GUM_CONFIRM_SELECTED_BACKGROUND", MIA16_ACCENT_BG)
+    env.setdefault("GUM_CONFIRM_SELECTED_FOREGROUND", MIA16_TEXT_PRIMARY)
+    env.setdefault("GUM_SPIN_SPINNER_FOREGROUND", MIA16_ACTION_ACTIVE)
+    env.setdefault("GUM_SPIN_TITLE_FOREGROUND", MIA16_HEADER_SUB)
     existing_opts = env.get("FZF_DEFAULT_OPTS", "").strip()
     color_flag = f"--color={FZF_COLOR_SCHEME}"
     env["FZF_DEFAULT_OPTS"] = f"{existing_opts} {color_flag}".strip()
@@ -229,11 +291,14 @@ def format_notice_box(
     *,
     title: str | None = None,
     ansi_style: str = "1;33",
+    tone: str | None = None,
     use_color: bool | None = None,
 ) -> str:
     """Render a prominent Unicode double-bordered warning/notice box with aligned edges.
 
     Reusable across modules for high-visibility notices (e.g. global config warnings).
+    Pass `tone` ('warn'|'error'|'success'|'info') for MIA16 truecolor styling; omit to
+    keep the legacy `ansi_style` default ('1;33').
     Automatically strips ANSI escape codes when not writing to a TTY unless use_color is set.
     """
     cleaned_body = [unicodedata.normalize("NFC", " ".join(str(line).split())) for line in lines]
@@ -259,7 +324,11 @@ def format_notice_box(
 
     text = "\n".join(boxed)
     should_color = sys.stdout.isatty() if use_color is None else use_color
-    if should_color and ansi_style:
+    if not should_color:
+        return text
+    if tone is not None and tone in _NOTICE_TONE_COLORS:
+        return f"{_ansi_fg(_NOTICE_TONE_COLORS[tone], bold=True)}{text}\033[0m"
+    if ansi_style:
         return f"\033[{ansi_style}m{text}\033[0m"
     return text
 
@@ -269,12 +338,19 @@ def print_notice_box(
     *,
     title: str | None = None,
     ansi_style: str = "1;33",
+    tone: str | None = None,
     file=None,
 ) -> None:
     """Print a prominent Unicode bordered notice box surrounded by blank lines."""
     stream = sys.stdout if file is None else file
     is_tty = bool(getattr(stream, "isatty", lambda: False)())
-    box_text = format_notice_box(lines, title=title, ansi_style=ansi_style, use_color=is_tty)
+    box_text = format_notice_box(
+        lines,
+        title=title,
+        ansi_style=ansi_style,
+        tone=tone,
+        use_color=is_tty,
+    )
     print(f"\n{box_text}\n", file=stream)
 
 
@@ -304,12 +380,38 @@ def _append_tab_delimiter_flags(cmd: list[str], items: list[str]) -> None:
         cmd.extend(["--delimiter", "\t", "--with-nth", "2.."])
 
 
+def _compose_fzf_header(
+    header: str | None,
+    hint: str,
+    *,
+    header_level: str | None = None,
+    column_header: str | None = None,
+) -> str:
+    """Compose styled main/sub header, blank spacer, 3-layer keycap hint bar, and optional column header."""
+    styled_hint = style_fzf_hint(hint)
+    parts: list[str] = []
+    if header:
+        level = header_level
+        if level is None:
+            level = "main" if header == cli_messages.MENU_TITLE else "sub"
+        styled_header = (
+            style_fzf_header_main(header) if level == "main" else style_fzf_header_sub(header)
+        )
+        parts.append(styled_header)
+        parts.append("")
+    parts.append(styled_hint)
+    if column_header:
+        parts.append(column_header)
+    return "\n".join(parts)
+
+
 def _build_fzf_select_one_cmd(
     fzf_bin: Path,
     items: list[str],
     *,
     prompt: str,
     header: str | None,
+    header_level: str | None = None,
     column_header: str | None = None,
     preview_cmd: str | None,
     preview_window: str = "right:52%:wrap",
@@ -338,10 +440,13 @@ def _build_fzf_select_one_cmd(
         cmd.append("--height=~14")
     _append_tab_delimiter_flags(cmd, items)
     hint = cli_messages.FZF_HINT_WITH_PREVIEW if preview_cmd else cli_messages.FZF_HINT_BASIC
-    styled_header = style_fzf_header_title(header) if header else None
-    styled_hint = style_fzf_hint(hint)
-    header_parts = [part for part in (styled_header, styled_hint, column_header) if part]
-    cmd.extend(["--header", "\n".join(header_parts)])
+    header_text = _compose_fzf_header(
+        header,
+        hint,
+        header_level=header_level,
+        column_header=column_header,
+    )
+    cmd.extend(["--header", header_text])
     if preview_cmd:
         cmd.extend(["--preview", preview_cmd, f"--preview-window={preview_window}"])
     return cmd
@@ -352,18 +457,20 @@ def fzf_select_one(
     *,
     prompt: str = "> ",
     header: str | None = None,
+    header_level: str | None = None,
     column_header: str | None = None,
     preview_cmd: str | None = None,
     preview_window: str = "right:52%:wrap",
     tall: bool = False,
     root_dir: Path | None = None,
 ) -> str:
-    """Display a single-select fzf picker styled with SLS08 colors.
+    """Display a single-select fzf picker styled with MIA16 colors.
 
     Input:
         items: Choice lines displayed to the user.
         prompt: Input prompt string.
         header: Optional header line.
+        header_level: 'main' for primary ACCENT_BG banner or 'sub' for BG_SURFACE sub-header.
         column_header: Optional aligned column header line displayed right above items.
         preview_cmd: Optional shell preview expression.
         preview_window: fzf --preview-window layout (default 'right:52%:wrap').
@@ -378,6 +485,7 @@ def fzf_select_one(
         items,
         prompt=prompt,
         header=header,
+        header_level=header_level,
         column_header=column_header,
         preview_cmd=preview_cmd,
         preview_window=preview_window,
@@ -492,6 +600,7 @@ def fzf_select_multi(
     *,
     prompt: str = "> ",
     header: str | None = None,
+    header_level: str | None = None,
     column_header: str | None = None,
     preselected_indices: list[int] | None = None,
     tall: bool = False,
@@ -499,12 +608,13 @@ def fzf_select_multi(
     preview_window: str = "right:52%:wrap",
     root_dir: Path | None = None,
 ) -> list[str]:
-    """Display a multi-select fzf picker styled with SLS08 colors.
+    """Display a multi-select fzf picker styled with MIA16 colors.
 
     Input:
         items: Choice lines displayed to the user.
         prompt: Input prompt string.
         header: Optional header line.
+        header_level: 'main' for primary ACCENT_BG banner or 'sub' for BG_SURFACE sub-header.
         column_header: Optional aligned column header line displayed right above items.
         preselected_indices: Optional 1-indexed positions to pre-select on load in exact order.
         tall: Use tall 85% height when True (default False keeps compact ~14 height).
@@ -536,10 +646,13 @@ def fzf_select_multi(
         cmd.extend(["--bind", "alt-up:preview-up,alt-down:preview-down"])
     if header or tall or preview_cmd or column_header:
         hint = cli_messages.FZF_HINT_MULTI_WITH_PREVIEW if preview_cmd else cli_messages.FZF_HINT_MULTI
-        styled_header = style_fzf_header_title(header) if header else None
-        styled_hint = style_fzf_hint(hint)
-        header_parts = [part for part in (styled_header, styled_hint, column_header) if part]
-        cmd.extend(["--header", "\n".join(header_parts)])
+        header_text = _compose_fzf_header(
+            header,
+            hint,
+            header_level=header_level,
+            column_header=column_header,
+        )
+        cmd.extend(["--header", header_text])
     if preview_cmd:
         cmd.extend(["--preview", preview_cmd, f"--preview-window={preview_window}"])
 
