@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from importlib.metadata import version as pkg_version
 from pathlib import Path
 import re
 import shutil
@@ -121,6 +122,7 @@ class CourseEntry:
     is_gpa_counted: bool = True
     pass_threshold: float | None = None
     output_alias: str | None = None
+    last_used: str | None = None
 
 
 @dataclass
@@ -185,6 +187,30 @@ def _validate_single_brace_pattern(key_name: str, pattern_value: str, file_path:
                 value=pattern_value,
             )
         )
+
+
+def read_app_version(root_dir: Path | None = None) -> str:
+    """Read [project].version from pyproject.toml, falling back to package metadata / __version__."""
+    candidates: list[Path] = []
+    if root_dir is not None:
+        candidates.append(root_dir / "pyproject.toml")
+    candidates.append(Path(__file__).resolve().parents[2] / "pyproject.toml")
+    for pyproject_path in candidates:
+        if not pyproject_path.is_file():
+            continue
+        try:
+            data = tomllib.loads(pyproject_path.read_bytes().decode("utf-8"))
+            value = str(data.get("project", {}).get("version", "")).strip()
+            if value:
+                return value
+        except Exception:
+            continue
+    try:
+        return pkg_version("gradeflow")
+    except Exception:
+        from gradeflow import __version__
+
+        return __version__
 
 
 def load_rules_config(rules_path: Path) -> RulesConfig:
@@ -323,6 +349,8 @@ def load_courses_catalog(catalog_path: Path) -> dict[str, CourseEntry]:
                 )
         raw_output_alias = raw_entry.get("output_alias")
         output_alias = str(raw_output_alias).strip() if raw_output_alias is not None else ""
+        raw_last_used = raw_entry.get("last_used")
+        last_used = str(raw_last_used).strip() if raw_last_used is not None else ""
         entries[course_code] = CourseEntry(
             course_code=course_code,
             official_name=str(raw_entry.get("official_name", course_code)),
@@ -333,6 +361,7 @@ def load_courses_catalog(catalog_path: Path) -> dict[str, CourseEntry]:
             is_gpa_counted=bool(raw_entry.get("is_gpa_counted", score_type == "numeric")),
             pass_threshold=pass_threshold,
             output_alias=output_alias or None,
+            last_used=last_used or None,
         )
     return entries
 
@@ -366,6 +395,8 @@ def save_courses_catalog(catalog_path: Path, entries: dict[str, CourseEntry]) ->
             )
         if entry.output_alias is not None and entry.output_alias.strip():
             entry_dict["output_alias"] = entry.output_alias.strip()
+        if entry.last_used is not None and entry.last_used.strip():
+            entry_dict["last_used"] = entry.last_used.strip()
         payload[course_code] = entry_dict
     catalog_path.parent.mkdir(parents=True, exist_ok=True)
     catalog_path.write_bytes(tomli_w.dumps(payload).encode("utf-8"))

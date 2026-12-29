@@ -18,6 +18,7 @@ from gradeflow.config import (
     load_class_config,
     load_courses_catalog,
     load_rules_config,
+    read_app_version,
     resolve_db_path,
     save_courses_catalog,
     sync_class_input_courses,
@@ -32,10 +33,11 @@ from gradeflow.db import (
     list_unresolved_anomalies,
     upsert_manual_override,
 )
-from gradeflow.errors import ExportError, GradeFlowError, ParserError, UserCancelledError
+from gradeflow.errors import ExportError, GradeFlowError, ImportError_, ParserError, UserCancelledError
 from gradeflow.exporter import export_class_report
 from gradeflow.importer import (
     ConflictItem,
+    CourseCodeConflict,
     apply_import_plan,
     detect_conflicts,
     resolve_conflicts,
@@ -337,6 +339,129 @@ def _load_optional_roster(class_input_dir: Path) -> list:
     return []
 
 
+def _peek_example_credits_for_sheets(
+    base_dir: Path,
+    rules,
+    class_key: str,
+    parsed_sheets: list,
+) -> dict[str, tuple[float | None, str | None]]:
+    """Best-effort peek of output_example credits for incoming sheets (used for 4a/4b prompts)."""
+    if not rules.output_example.enabled:
+        return {}
+    example_dir = base_dir / rules.paths.input_dir / class_key / rules.output_example.subdir_name
+    if not example_dir.is_dir():
+        return {}
+    files = sorted(p for p in example_dir.glob("*.xlsx") if not is_temp_office_file(p))
+    if not files:
+        return {}
+    template_path = base_dir / rules.paths.template_path
+    try:
+        if template_path.is_file():
+            extracted = validate_example_against_template(
+                files[0],
+                template_path,
+                credit_label_regex=rules.output_example.credit_label_regex,
+            )
+        else:
+            extracted = extract_example_credits(
+                files[0],
+                credit_label_regex=rules.output_example.credit_label_regex,
+            )
+    except Exception:
+        return {}
+
+    temp_catalog: dict[str, CourseEntry] = {}
+    for sheet in parsed_sheets:
+        code = sheet.course_code.strip()
+        name = sheet.official_name.strip()
+        if code and name and code not in temp_catalog:
+            temp_catalog[code] = CourseEntry(
+                course_code=code,
+                official_name=name,
+                display_name=name,
+                aliases=[name],
+                credits=None,
+                score_type=sheet.score_type,
+                is_gpa_counted=(sheet.score_type == "numeric"),
+            )
+    if not temp_catalog:
+        return {}
+    plan = plan_example_credit_updates(
+        extracted,
+        temp_catalog,
+        class_course_codes=set(temp_catalog),
+    )
+    hints: dict[str, tuple[float | None, str | None]] = {}
+    for fill in plan.auto_fills:
+        if fill.example_credits is not None:
+            hints[fill.course_code] = (fill.example_credits, fill.example_name)
+    for rel in plan.relative_matches:
+        if len(rel.candidate_codes) == 1 and rel.example_entry.credits is not None:
+            hints.setdefault(
+                rel.candidate_codes[0],
+                (rel.example_entry.credits, rel.example_entry.raw_name),
+            )
+    return hints
+
+
+def _interactive_catalog_conflict_resolver(
+    conflict: CourseCodeConflict,
+    *,
+    root_dir: Path,
+) -> bool:
+    """Confirm replacing an existing course_code whose official_name differs (4a/4b + unreadable guard)."""
+    if conflict.suggested_credits is not None:
+        credits_label = importer_messages.CATALOG_CREDITS_SUGGESTED_LABEL.format(
+            credits=_format_credits_label(conflict.suggested_credits),
+            example_name=conflict.suggested_example_name or "",
+        )
+    else:
+        credits_label = importer_messages.CATALOG_CREDITS_UNSET_LABEL
+
+    if conflict.affected_classes:
+        classes_text = ", ".join(conflict.affected_classes)
+        prompt = importer_messages.CATALOG_CODE_CONFLICT_4B_PROMPT.format(
+            code=conflict.course_code,
+            classes=classes_text,
+            old_name=conflict.existing_official_name,
+            new_name=conflict.incoming_official_name,
+            credits_label=credits_label,
+        )
+        title = importer_messages.CATALOG_CODE_CONFLICT_4B_TITLE
+        tone = "error"
+    else:
+        prompt = importer_messages.CATALOG_CODE_CONFLICT_4A_PROMPT.format(
+            code=conflict.course_code,
+            old_name=conflict.existing_official_name,
+            new_name=conflict.incoming_official_name,
+            credits_label=credits_label,
+        )
+        title = importer_messages.CATALOG_CODE_CONFLICT_4A_TITLE
+        tone = "warn"
+
+    if conflict.unreadable_files:
+        unreadable_text = ", ".join(f"{cls}/{fname}" for cls, fname in conflict.unreadable_files)
+        prompt += importer_messages.CATALOG_CODE_CONFLICT_UNREADABLE_SUFFIX.format(
+            files=unreadable_text
+        )
+
+    if conflict.affected_classes or conflict.unreadable_files:
+        print_notice_box(prompt.splitlines(), title=title, tone=tone)
+
+    if not sys.stdin.isatty():
+        if not conflict.default_confirm:
+            print(
+                importer_messages.CATALOG_CODE_CONFLICT_ABORTED_NON_TTY.format(
+                    code=conflict.course_code,
+                    old_name=conflict.existing_official_name,
+                    new_name=conflict.incoming_official_name,
+                ),
+                file=sys.stderr,
+            )
+        return conflict.default_confirm
+    return gum_confirm(prompt, default=conflict.default_confirm, root_dir=root_dir)
+
+
 def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
     """Scan, detect conflicts, resolve outside transaction, and import score sheets."""
     base_dir = root_dir if root_dir is not None else Path.cwd()
@@ -361,11 +486,26 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
         )
         for p in sheet_paths
     ]
-    catalog, catalog_changes = sync_courses_catalog_from_sheets(
-        catalog_path,
-        parsed_sheets,
-        classes_dir=base_dir / rules.paths.classes_dir,
-    )
+    existing_catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
+    existing_codes_before = set(existing_catalog)
+    suggested_credits = _peek_example_credits_for_sheets(base_dir, rules, class_key, parsed_sheets)
+    try:
+        catalog, catalog_changes = sync_courses_catalog_from_sheets(
+            catalog_path,
+            parsed_sheets,
+            input_dir=base_dir / rules.paths.input_dir,
+            active_class_key=class_key,
+            conflict_resolver=lambda c: _interactive_catalog_conflict_resolver(c, root_dir=base_dir),
+            suggested_credits_by_code=suggested_credits,
+            verify_component_formula=rules.parsing.verify_component_formula,
+            score_decimals=rules.parsing.score_decimals,
+        )
+    except ImportError_ as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    except UserCancelledError:
+        print(UserCancelledError())
+        return 0
     for note in catalog_changes:
         print(f"  [Cập nhật catalog] {note}")
 
@@ -419,6 +559,17 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
         )
     finally:
         conn.close()
+
+    # For newly added or replaced courses lacking credits, offer output_example matching right away.
+    needs_example_credits = any(
+        (code not in existing_codes_before or catalog[code].credits is None)
+        and catalog[code].score_type != "pass_fail"
+        and code in suggested_credits
+        for code in {s.course_code.strip() for s in parsed_sheets if s.course_code.strip()}
+        if code in catalog
+    )
+    if needs_example_credits:
+        handle_extract_example(class_key=class_key, root_dir=base_dir, auto_yes=False)
     return 0
 
 
@@ -1738,9 +1889,10 @@ def _run_interactive_menu(root_dir: Path) -> int:
                 cli_messages.MENU_EXIT,
             )
         ]
+        app_version = read_app_version(root_dir)
         action_line = fzf_select_one(
             menu_items,
-            prompt="GradeFlow > ",
+            prompt=f"GradeFlow v{app_version} > ",
             header=cli_messages.MENU_TITLE,
             preview_cmd=_build_dict_preview_cmd("MENU_PREVIEWS"),
             root_dir=root_dir,

@@ -29,6 +29,7 @@ MIA16_HEADER_MAIN = "#66a5d2"
 MIA16_BORDER_ACTIVE = "#56729d"
 MIA16_HEADER_SUB = "#b2ccd6"
 MIA16_ACCENT_BG = "#42378a"
+MIA16_BRAND_GOLD = "#e5b869"
 MIA16_KEY_WARN = "#e9c786"
 MIA16_ACTION_ACTIVE = "#cb66b8"
 MIA16_SUCCESS_TEXT = "#7fba5c"
@@ -432,6 +433,7 @@ def _build_fzf_select_one_cmd(
     items: list[str],
     *,
     prompt: str,
+    prompt_color: str | None = None,
     header: str | None,
     header_level: str | None = None,
     column_header: str | None = None,
@@ -449,6 +451,9 @@ def _build_fzf_select_one_cmd(
         "--layout=reverse",
         "--border=rounded",
     ]
+    effective_prompt_color = prompt_color or (MIA16_BRAND_GOLD if prompt.startswith("GradeFlow") else None)
+    if effective_prompt_color:
+        cmd.extend(["--color", f"prompt:{effective_prompt_color}"])
     fzf_height = resolve_fzf_height(root_dir)
     if preview_cmd:
         cmd.extend(
@@ -480,6 +485,7 @@ def fzf_select_one(
     items: list[str],
     *,
     prompt: str = "> ",
+    prompt_color: str | None = None,
     header: str | None = None,
     header_level: str | None = None,
     column_header: str | None = None,
@@ -493,6 +499,7 @@ def fzf_select_one(
     Input:
         items: Choice lines displayed to the user.
         prompt: Input prompt string.
+        prompt_color: Optional hex color overriding the default prompt color for this picker.
         header: Optional header line.
         header_level: 'main' for primary ACCENT_BG banner or 'sub' for BG_SURFACE sub-header.
         column_header: Optional aligned column header line displayed right above items.
@@ -508,6 +515,7 @@ def fzf_select_one(
         fzf_bin,
         items,
         prompt=prompt,
+        prompt_color=prompt_color,
         header=header,
         header_level=header_level,
         column_header=column_header,

@@ -196,3 +196,37 @@ def test_format_notice_box_supports_mia16_tones_and_preserves_legacy_default() -
     info = format_notice_box(["Thông tin"], title="INFO", tone="info", use_color=True)
     assert "38;2;102;165;210" in info
 
+
+def test_brand_gold_prompt_color_and_version_from_pyproject(tmp_path: Path) -> None:
+    """Main menu reads version from pyproject.toml and overrides prompt color to MIA16_BRAND_GOLD."""
+    from gradeflow.cli import _run_interactive_menu
+    from gradeflow.config import read_app_version
+    from gradeflow.tui_fzf import MIA16_BRAND_GOLD
+
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "gradeflow"\nversion = "9.8.7"\n', encoding="utf-8")
+    assert read_app_version(tmp_path) == "9.8.7"
+
+    fake_res = subprocess.CompletedProcess(args=["fzf"], returncode=0, stdout="exit\tThoát\n")
+    with (
+        patch("gradeflow.tui_fzf.resolve_binary_path", return_value=tmp_path / "fzf"),
+        patch("gradeflow.tui_fzf.subprocess.run", return_value=fake_res) as mock_run,
+    ):
+        fzf_select_one(
+            ["exit\tThoát"],
+            prompt="GradeFlow v9.8.7 > ",
+            root_dir=tmp_path,
+        )
+        cmd = mock_run.call_args[0][0]
+        assert "--color" in cmd
+        assert f"prompt:{MIA16_BRAND_GOLD}" in cmd
+
+    rules_dst = tmp_path / "config" / "rules.toml"
+    rules_dst.parent.mkdir(parents=True, exist_ok=True)
+    repo_rules = Path(__file__).resolve().parent.parent / "config" / "rules.example.toml"
+    rules_dst.write_text(repo_rules.read_text(encoding="utf-8"), encoding="utf-8")
+
+    with patch("gradeflow.cli.fzf_select_one", return_value="exit\tThoát") as mock_picker:
+        assert _run_interactive_menu(tmp_path) == 0
+    assert mock_picker.call_args.kwargs["prompt"] == "GradeFlow v9.8.7 > "
+

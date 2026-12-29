@@ -73,16 +73,16 @@ def test_courses_example_toml_is_clean_without_fake_codes() -> None:
 
 
 def test_output_alias_round_trip_preserved_on_sync_and_used_in_export(tmp_path: Path) -> None:
-    """output_alias persists in courses.toml, survives input sync, and takes priority in Row 4 export header."""
+    """output_alias persists in courses.toml, survives same-name input sync, and takes priority in Row 4 export header."""
     catalog_path = tmp_path / "courses.toml"
     save_courses_catalog(
         catalog_path,
         {
             "PHYL00": CourseEntry(
                 course_code="PHYL00",
-                official_name="TRIẾT HỌC CŨ",
-                display_name="Triết học cũ",
-                aliases=["Triết học cũ"],
+                official_name="TRIẾT HỌC MÁC - LÊ NIN",
+                display_name="Triết học",
+                aliases=["Triết học"],
                 credits=3.0,
                 score_type="numeric",
                 is_gpa_counted=True,
@@ -160,8 +160,8 @@ def test_output_alias_round_trip_preserved_on_sync_and_used_in_export(tmp_path: 
         wb.close()
 
 
-def test_input_single_source_of_truth_replaces_stale_duplicate_name_code(tmp_path: Path) -> None:
-    """Real input code LANG01 replaces stale ENG01 with matching name while keeping other classes' real courses."""
+def test_same_name_different_code_preserves_existing_course_and_other_class_config(tmp_path: Path) -> None:
+    """Real input code LANG01 with same name as ENG01 keeps both entries and leaves other class configs untouched."""
     catalog_path = tmp_path / "courses.toml"
     classes_dir = tmp_path / "classes"
     save_courses_catalog(
@@ -190,7 +190,7 @@ def test_input_single_source_of_truth_replaces_stale_duplicate_name_code(tmp_pat
     )
     save_class_config(
         classes_dir / "XNTHK3.toml",
-        ClassConfig(class_key="XNTHK3", hk1=["ENG01", "GENB03"], hk2=[]),
+        ClassConfig(class_key="XNTHK3", input_courses=["ENG01", "GENB03"], hk1=["ENG01", "GENB03"], hk2=[]),
     )
 
     sheet = parse_score_sheet(
@@ -201,15 +201,16 @@ def test_input_single_source_of_truth_replaces_stale_duplicate_name_code(tmp_pat
         )
     )
     updated, _ = sync_courses_catalog_from_sheets(catalog_path, [sheet], classes_dir=classes_dir)
-    assert "ENG01" not in updated
+    assert "ENG01" in updated
     assert "LANG01" in updated
-    assert updated["LANG01"].credits == 3.0
-    assert updated["LANG01"].output_alias == "Ngoại ngữ 1"
-    # Other class's real course with distinct name is preserved.
+    assert updated["ENG01"].credits == 3.0
+    assert updated["ENG01"].output_alias == "Ngoại ngữ 1"
+    assert updated["LANG01"].credits is None
+    assert updated["LANG01"].output_alias is None
     assert "GENB03" in updated
-    # Existing class config updated ENG01 -> LANG01 in place.
+    # Existing class config is never modified by catalog sync.
     xn_cfg = load_class_config(classes_dir / "XNTHK3.toml")
-    assert xn_cfg.hk1 == ["LANG01", "GENB03"]
+    assert xn_cfg.hk1 == ["ENG01", "GENB03"]
 
 
 def test_tier1_auto_match_by_input_name_or_output_alias_fills_missing_credits(tmp_path: Path) -> None:
@@ -366,8 +367,8 @@ def test_courses_cli_and_tui_edit_credits_and_output_alias(
     assert cat_after["MILI01"].output_alias == "GDQP I"
 
 
-def test_class_placeholder_columns_render_and_promote_on_import(tmp_path: Path) -> None:
-    """Placeholder output_alias columns in class config render empty columns and promote to real codes on import."""
+def test_class_placeholder_columns_are_not_promoted_on_import(tmp_path: Path) -> None:
+    """Placeholder entries in class config are no longer auto-promoted during import; input_courses sync prunes them."""
     (tmp_path / "config" / "classes").mkdir(parents=True)
     (tmp_path / "input" / "XNTEST").mkdir(parents=True)
     (tmp_path / "config" / "rules.toml").write_text(
@@ -390,7 +391,6 @@ def test_class_placeholder_columns_render_and_promote_on_import(tmp_path: Path) 
         ),
     )
 
-    # Import a real LANG01 sheet ("NGOẠI NGỮ 1") -> promotes placeholder "Ngoại ngữ 1" to "LANG01" at index 1!
     create_numeric_score_sheet(
         tmp_path / "input" / "XNTEST" / "LANG01.xlsx",
         course_title="NGOẠI NGỮ 1",
@@ -399,14 +399,13 @@ def test_class_placeholder_columns_render_and_promote_on_import(tmp_path: Path) 
     assert handle_import(class_key="XNTEST", root_dir=tmp_path) == 0
 
     cls_cfg = load_class_config(tmp_path / "config" / "classes" / "XNTEST.toml")
-    # Placeholder 'Ngoại ngữ 1' promoted to 'LANG01', while stale entries absent from input/ are pruned.
     assert cls_cfg.input_courses == ["LANG01"]
-    assert cls_cfg.hk1 == ["LANG01"]
+    assert cls_cfg.hk1 == []
     assert cls_cfg.hk2 == []
-    assert "Ngoại ngữ 1" not in cls_cfg.credit_overrides
+    assert cls_cfg.credit_overrides["Ngoại ngữ 1"] == 3.0
     cat = load_courses_catalog(tmp_path / "config" / "courses.toml")
-    assert cat["LANG01"].credits == 3.0
-    assert cat["LANG01"].output_alias == "Ngoại ngữ 1"
+    assert cat["LANG01"].credits is None
+    assert cat["LANG01"].output_alias is None
 
 
 def test_interactive_extract_prompts_for_missing_credits_or_pass_fail(tmp_path: Path) -> None:

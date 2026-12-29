@@ -2,14 +2,19 @@
 
 from pathlib import Path
 
+import pytest
+
 from gradeflow.config import CourseEntry, load_courses_catalog, save_courses_catalog
-from gradeflow.importer import sync_courses_catalog_from_sheets
+from gradeflow.errors import UserCancelledError
+from gradeflow.importer import CourseCodeConflict, sync_courses_catalog_from_sheets
 from gradeflow.parsers.score_sheet import parse_score_sheet
 from tests.fixtures.score_sheet_factory import create_numeric_score_sheet
 
 
-def test_sync_courses_updates_mismatched_official_name_and_adds_new_course(tmp_path: Path) -> None:
-    """Authoritative input score sheets update mismatched names and append new course codes."""
+def test_sync_courses_requires_confirm_on_mismatched_official_name_and_resets_metadata(
+    tmp_path: Path,
+) -> None:
+    """Mismatched official_name on same course_code requires confirmation; confirming replaces and resets metadata."""
     catalog_path = tmp_path / "courses.toml"
     save_courses_catalog(
         catalog_path,
@@ -22,6 +27,8 @@ def test_sync_courses_updates_mismatched_official_name_and_adds_new_course(tmp_p
                 credits=3.0,
                 score_type="numeric",
                 is_gpa_counted=True,
+                pass_threshold=5.0,
+                output_alias="Sinh lý",
             ),
         },
     )
@@ -41,12 +48,36 @@ def test_sync_courses_updates_mismatched_official_name_and_adds_new_course(tmp_p
         )
     )
 
-    updated_catalog, changes = sync_courses_catalog_from_sheets(catalog_path, [s1, s2])
+    # Declining replacement aborts cleanly without touching courses.toml.
+    with pytest.raises(UserCancelledError):
+        sync_courses_catalog_from_sheets(
+            catalog_path,
+            [s1, s2],
+            conflict_resolver=lambda _conflict: False,
+        )
+    assert load_courses_catalog(catalog_path)["PHYL00"].official_name == "SINH LÝ HỌC"
+    assert "NEW01" not in load_courses_catalog(catalog_path)
+
+    seen_conflicts: list[CourseCodeConflict] = []
+
+    def _accept(conflict: CourseCodeConflict) -> bool:
+        seen_conflicts.append(conflict)
+        return True
+
+    updated_catalog, changes = sync_courses_catalog_from_sheets(
+        catalog_path,
+        [s1, s2],
+        conflict_resolver=_accept,
+    )
+    assert len(seen_conflicts) == 1
+    assert seen_conflicts[0].default_confirm is True
     assert len(changes) == 2
     assert updated_catalog["PHYL00"].official_name == "TRIẾT HỌC MÁC - LÊ NIN"
     assert updated_catalog["PHYL00"].display_name == "TRIẾT HỌC MÁC - LÊ NIN"
-    assert "TRIẾT HỌC MÁC - LÊ NIN" in updated_catalog["PHYL00"].aliases
-    assert updated_catalog["PHYL00"].credits == 3.0  # preserve existing credits!
+    assert updated_catalog["PHYL00"].aliases == ["TRIẾT HỌC MÁC - LÊ NIN"]
+    assert updated_catalog["PHYL00"].credits is None
+    assert updated_catalog["PHYL00"].pass_threshold is None
+    assert updated_catalog["PHYL00"].output_alias is None
     assert "NEW01" in updated_catalog
     assert updated_catalog["NEW01"].official_name == "HÓA HỌC ĐẠI CƯƠNG"
 

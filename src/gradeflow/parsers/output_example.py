@@ -385,12 +385,10 @@ def match_course_code(
         return []
     matches: list[str] = []
     for course_code, entry in catalog.items():
+        if scope_codes is not None and course_code not in scope_codes:
+            continue
         if any(normalize_match_key(name) == target_key for name in _candidate_names_for_entry(entry)):
             matches.append(course_code)
-    if scope_codes and len(matches) > 1:
-        scoped = [c for c in matches if c in scope_codes]
-        if scoped:
-            return scoped
     return matches
 
 

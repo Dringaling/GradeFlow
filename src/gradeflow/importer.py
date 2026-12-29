@@ -9,9 +9,7 @@ import sqlite3
 
 from gradeflow.config import (
     CourseEntry,
-    load_class_config,
     load_courses_catalog,
-    save_class_config,
     save_courses_catalog,
 )
 from gradeflow.db import (
@@ -24,12 +22,13 @@ from gradeflow.db import (
     transaction,
     upsert_course,
     upsert_student,
+    utc_now_iso,
 )
 from gradeflow.errors import ImportError_, UserCancelledError
 from gradeflow.messages import importer as importer_messages
-from gradeflow.parsers import normalize_match_key
+from gradeflow.parsers import is_temp_office_file, normalize_match_key
 from gradeflow.parsers.roster import RosterStudent
-from gradeflow.parsers.score_sheet import ParsedExamRow, ParsedScoreSheet
+from gradeflow.parsers.score_sheet import ParsedExamRow, ParsedScoreSheet, parse_score_sheet
 
 VALID_RESOLUTION_ACTIONS = frozenset(
     {"accept_new", "keep_old", "skip", "keep_as_next_attempt"}
@@ -120,215 +119,255 @@ class ImportSummary:
 ConflictResolver = Callable[[list[ConflictItem]], dict[str, str] | None]
 
 
-def _entry_matches_norm_name(entry: CourseEntry, target_norm: str) -> bool:
-    """Return True if any known name of CourseEntry normalizes to target_norm."""
-    candidates = [entry.official_name, entry.display_name, *entry.aliases]
-    if entry.output_alias:
-        candidates.append(entry.output_alias)
-    return any(normalize_match_key(name) == target_norm for name in candidates if name)
+@dataclass(frozen=True)
+class InputCourseUsage:
+    """Course code usage scanned across all classes' input/ directories."""
+
+    used_by_classes: dict[str, set[str]] = field(default_factory=dict)
+    unreadable_files: list[tuple[str, str]] = field(default_factory=list)
 
 
-def _merge_aliases(existing: list[str], extra: list[str]) -> list[str]:
-    """Append extra aliases without normalized duplicates."""
-    result = list(existing)
-    seen = {normalize_match_key(a) for a in result if a}
-    for name in extra:
-        norm = normalize_match_key(name)
-        if name and norm and norm not in seen:
-            result.append(name)
-            seen.add(norm)
-    return result
+@dataclass(frozen=True)
+class CourseCodeConflict:
+    """Conflict when an incoming sheet reuses an existing course_code with a different official_name."""
+
+    course_code: str
+    existing_official_name: str
+    incoming_official_name: str
+    existing_credits: float | None
+    suggested_credits: float | None
+    suggested_example_name: str | None
+    affected_classes: tuple[str, ...]
+    unreadable_files: tuple[tuple[str, str], ...]
+    default_confirm: bool
+    incoming_score_type: str
 
 
-def sync_courses_catalog_from_sheets(
-    catalog_path: Path,
-    parsed_sheets: list[ParsedScoreSheet],
+CatalogConflictResolver = Callable[[CourseCodeConflict], bool | None]
+
+
+def scan_input_course_usage(
+    input_dir: Path,
     *,
-    classes_dir: Path | None = None,
-) -> tuple[dict[str, CourseEntry], list[str]]:
-    """Sync course codes and official names from authoritative input sheets into courses.toml.
+    exclude_class_key: str | None = None,
+    verify_component_formula: bool = True,
+    score_decimals: int = 1,
+) -> InputCourseUsage:
+    """Scan all class folders under input/ to determine which course_codes are in use.
 
-    Input files are the single source of truth for course codes: when a real input code
-    matches the normalized name of an older/stale code in courses.toml (not present in the
-    current input batch), the stale code is merged and replaced by the real input code.
-    Also promotes matching unmapped placeholder columns in config/classes/*.toml when
-    classes_dir is provided.
-
-    Input:
-        catalog_path: Path to config/courses.toml.
-        parsed_sheets: Parsed score sheets whose course_code and official_name are authoritative.
-        classes_dir: Optional path to config/classes/ for updating renamed codes/placeholders.
-    Output:
-        Tuple of (updated_catalog_dict, list_of_vietnamese_change_messages).
+    Skips temp Office files (~$, .~), nested subdirectories (e.g. output_example/),
+    and exclude_class_key. Any unreadable .xlsx file is skipped and recorded in
+    unreadable_files so callers can warn the user and fail safe (default NO).
     """
-    catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
-    changes: list[str] = []
-    incoming_codes = {
-        sheet.course_code.strip()
-        for sheet in parsed_sheets
-        if sheet.course_code.strip()
-    }
-    renamed_codes: dict[str, str] = {}
-    incoming_by_norm_name: dict[str, str] = {}
+    used_by_classes: dict[str, set[str]] = {}
+    unreadable_files: list[tuple[str, str]] = []
+    if not input_dir.is_dir():
+        return InputCourseUsage(used_by_classes=used_by_classes, unreadable_files=unreadable_files)
 
+    for class_dir in sorted(input_dir.iterdir()):
+        if not class_dir.is_dir():
+            continue
+        if exclude_class_key is not None and class_dir.name == exclude_class_key:
+            continue
+        for xlsx_path in sorted(class_dir.glob("*.xlsx")):
+            if not xlsx_path.is_file() or is_temp_office_file(xlsx_path):
+                continue
+            try:
+                sheet = parse_score_sheet(
+                    xlsx_path,
+                    verify_component_formula=verify_component_formula,
+                    score_decimals=score_decimals,
+                )
+            except Exception:
+                unreadable_files.append((class_dir.name, xlsx_path.name))
+                continue
+            code = sheet.course_code.strip()
+            if code:
+                used_by_classes.setdefault(code, set()).add(class_dir.name)
+    return InputCourseUsage(used_by_classes=used_by_classes, unreadable_files=unreadable_files)
+
+
+def validate_batch_course_identities(
+    class_key: str,
+    parsed_sheets: list[ParsedScoreSheet],
+) -> None:
+    """Raise ImportError_ if two sheets in one class batch reuse a course_code with different names."""
+    seen: dict[str, tuple[str, str, str]] = {}  # code -> (norm_name, raw_name, file_name)
     for sheet in parsed_sheets:
         code = sheet.course_code.strip()
         sheet_name = sheet.official_name.strip()
         if not code or not sheet_name:
             continue
         sheet_norm = normalize_match_key(sheet_name)
-        if sheet_norm:
-            incoming_by_norm_name[sheet_norm] = code
+        if code in seen:
+            prev_norm, prev_name, prev_file = seen[code]
+            if sheet_norm != prev_norm:
+                raise ImportError_(
+                    importer_messages.BATCH_SAME_CODE_DIFFERENT_NAME.format(
+                        class_key=class_key,
+                        course_code=code,
+                        first_name=prev_name,
+                        second_name=sheet_name,
+                        first_file=prev_file,
+                        second_file=sheet.file_name,
+                    )
+                )
+        else:
+            seen[code] = (sheet_norm, sheet_name, sheet.file_name)
 
-        # Find any stale catalog entry with the same normalized name under a different code.
-        stale_codes = [
-            old_code
-            for old_code, old_entry in list(catalog.items())
-            if old_code != code
-            and old_code not in incoming_codes
-            and sheet_norm
-            and _entry_matches_norm_name(old_entry, sheet_norm)
-        ]
 
+def sync_courses_catalog_from_sheets(
+    catalog_path: Path,
+    parsed_sheets: list[ParsedScoreSheet],
+    *,
+    classes_dir: Path | None = None,  # noqa: ARG001 - kept for backward call signature; never mutated
+    input_dir: Path | None = None,
+    active_class_key: str | None = None,
+    conflict_resolver: CatalogConflictResolver | None = None,
+    suggested_credits_by_code: dict[str, tuple[float | None, str | None]] | None = None,
+    verify_component_formula: bool = True,
+    score_decimals: int = 1,
+    now_iso: str | None = None,
+) -> tuple[dict[str, CourseEntry], list[str]]:
+    """Sync courses.toml using course_code as the sole unique identifier.
+
+    - Same official_name under a different course_code creates a separate entry (never deletes/renames).
+    - Never mutates any config/classes/*.toml file (no stale rename, no placeholder promotion).
+    - Same course_code with a different normalized official_name requires confirmation:
+      4a clean -> default True; 4a with unreadable input files or 4b (other classes in use) -> default False.
+      Declining/cancelling raises UserCancelledError without modifying courses.toml.
+    - Updates last_used (ISO 8601 UTC) for all imported codes and persists only when dirty.
+    """
+    validate_batch_course_identities(active_class_key or "", parsed_sheets)
+    catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
+    timestamp = now_iso or utc_now_iso()
+    changes: list[str] = []
+
+    # Collect unique incoming courses while preserving order.
+    incoming_by_code: dict[str, ParsedScoreSheet] = {}
+    for sheet in parsed_sheets:
+        code = sheet.course_code.strip()
+        sheet_name = sheet.official_name.strip()
+        if code and sheet_name and code not in incoming_by_code:
+            incoming_by_code[code] = sheet
+
+    # Pass 1: Detect same-code / different-normalized-name conflicts before any mutation.
+    # Ignore fallback names where parse_score_sheet defaulted official_name to course_code.
+    mismatched_codes: list[str] = []
+    for code, sheet in incoming_by_code.items():
         if code not in catalog:
-            if stale_codes:
-                primary_old = stale_codes[0]
-                old_entry = catalog.pop(primary_old)
-                merged_aliases = _merge_aliases(
-                    old_entry.aliases,
-                    [sheet_name, old_entry.official_name, old_entry.display_name],
+            continue
+        existing = catalog[code]
+        sheet_norm = normalize_match_key(sheet.official_name)
+        if sheet_norm == normalize_match_key(code):
+            continue
+        if normalize_match_key(existing.official_name) != sheet_norm:
+            mismatched_codes.append(code)
+
+    approved_replacements: dict[str, CourseCodeConflict] = {}
+    if mismatched_codes:
+        usage = (
+            scan_input_course_usage(
+                input_dir,
+                exclude_class_key=active_class_key,
+                verify_component_formula=verify_component_formula,
+                score_decimals=score_decimals,
+            )
+            if input_dir is not None and input_dir.is_dir()
+            else InputCourseUsage()
+        )
+        unreadable_tuple = tuple(usage.unreadable_files)
+        if unreadable_tuple:
+            formatted_files = ", ".join(f"{cls}/{fname}" for cls, fname in unreadable_tuple)
+            changes.append(
+                importer_messages.CATALOG_UNREADABLE_INPUT_WARNING.format(
+                    count=len(unreadable_tuple),
+                    files=formatted_files,
                 )
-                catalog[code] = CourseEntry(
-                    course_code=code,
-                    official_name=sheet_name,
-                    display_name=sheet_name,
-                    aliases=merged_aliases,
-                    credits=old_entry.credits,
-                    score_type=old_entry.score_type,
-                    is_gpa_counted=old_entry.is_gpa_counted,
-                    pass_threshold=old_entry.pass_threshold,
-                    output_alias=old_entry.output_alias,
-                )
-                renamed_codes[primary_old] = code
-                changes.append(
-                    f"Đã thay thế mã cũ '{primary_old}' bằng mã chuẩn từ input '{code}' ({sheet_name})."
-                )
-                stale_codes = stale_codes[1:]
+            )
+        for code in mismatched_codes:
+            existing = catalog[code]
+            sheet = incoming_by_code[code]
+            affected = tuple(sorted(usage.used_by_classes.get(code, set())))
+            suggested_credits: float | None = None
+            suggested_ex_name: str | None = None
+            if suggested_credits_by_code and code in suggested_credits_by_code:
+                suggested_credits, suggested_ex_name = suggested_credits_by_code[code]
+            conflict = CourseCodeConflict(
+                course_code=code,
+                existing_official_name=existing.official_name,
+                incoming_official_name=sheet.official_name.strip(),
+                existing_credits=existing.credits,
+                suggested_credits=suggested_credits,
+                suggested_example_name=suggested_ex_name,
+                affected_classes=affected,
+                unreadable_files=unreadable_tuple,
+                default_confirm=(not affected and not unreadable_tuple),
+                incoming_score_type=sheet.score_type,
+            )
+            if conflict_resolver is not None:
+                accepted = conflict_resolver(conflict)
             else:
-                catalog[code] = CourseEntry(
-                    course_code=code,
-                    official_name=sheet_name,
-                    display_name=sheet_name,
-                    aliases=[sheet_name],
-                    credits=None,
-                    score_type=sheet.score_type,
-                    is_gpa_counted=(sheet.score_type == "numeric"),
-                    output_alias=None,
+                accepted = conflict.default_confirm
+            if not accepted:
+                raise UserCancelledError()
+            approved_replacements[code] = conflict
+
+    # Pass 2: Apply updates cleanly in memory and persist only if dirty.
+    dirty = False
+    for code, sheet in incoming_by_code.items():
+        sheet_name = sheet.official_name.strip()
+        if code not in catalog:
+            catalog[code] = CourseEntry(
+                course_code=code,
+                official_name=sheet_name,
+                display_name=sheet_name,
+                aliases=[sheet_name],
+                credits=None,
+                score_type=sheet.score_type,
+                is_gpa_counted=(sheet.score_type == "numeric"),
+                pass_threshold=None,
+                output_alias=None,
+                last_used=timestamp,
+            )
+            changes.append(importer_messages.CATALOG_ADDED_NEW.format(code=code, name=sheet_name))
+            dirty = True
+        elif code in approved_replacements:
+            conflict = approved_replacements[code]
+            catalog[code] = CourseEntry(
+                course_code=code,
+                official_name=sheet_name,
+                display_name=sheet_name,
+                aliases=[sheet_name],
+                credits=None,
+                score_type=sheet.score_type,
+                is_gpa_counted=(sheet.score_type == "numeric"),
+                pass_threshold=None,
+                output_alias=None,
+                last_used=timestamp,
+            )
+            changes.append(
+                importer_messages.CATALOG_REPLACED_CODE.format(
+                    code=code,
+                    old_name=conflict.existing_official_name,
+                    new_name=sheet_name,
                 )
-                changes.append(f"Đã thêm môn mới '{code}' ({sheet_name}) vào courses.toml từ input.")
+            )
+            if conflict.affected_classes:
+                changes.append(
+                    importer_messages.CATALOG_REPLACED_AFFECTED_CLASSES.format(
+                        code=code,
+                        classes=", ".join(conflict.affected_classes),
+                    )
+                )
+            dirty = True
         else:
             entry = catalog[code]
-            if normalize_match_key(entry.official_name) != sheet_norm:
-                old_name = entry.official_name
-                entry.official_name = sheet_name
-                entry.display_name = sheet_name
-                entry.aliases = _merge_aliases(entry.aliases, [sheet_name])
-                changes.append(
-                    f"Đã cập nhật tên môn '{code}' theo input: '{old_name}' -> '{sheet_name}'."
-                )
+            if entry.last_used != timestamp:
+                entry.last_used = timestamp
+                dirty = True
 
-        # Merge and remove any remaining duplicate stale entries for the same course name.
-        target_entry = catalog[code]
-        for extra_old in stale_codes:
-            old_entry = catalog.pop(extra_old, None)
-            if old_entry is None:
-                continue
-            if target_entry.credits is None and old_entry.credits is not None:
-                target_entry.credits = old_entry.credits
-            if target_entry.output_alias is None and old_entry.output_alias is not None:
-                target_entry.output_alias = old_entry.output_alias
-            if target_entry.pass_threshold is None and old_entry.pass_threshold is not None:
-                target_entry.pass_threshold = old_entry.pass_threshold
-            target_entry.aliases = _merge_aliases(
-                target_entry.aliases,
-                [old_entry.official_name, old_entry.display_name, *old_entry.aliases],
-            )
-            renamed_codes[extra_old] = code
-            changes.append(
-                f"Đã gộp và xóa mã trùng tên cũ '{extra_old}' vào mã chuẩn '{code}'."
-            )
-
-    # Also register any known output_alias of incoming codes for placeholder promotion.
-    for code in incoming_codes:
-        entry = catalog.get(code)
-        if entry and entry.output_alias:
-            norm_alias = normalize_match_key(entry.output_alias)
-            if norm_alias:
-                incoming_by_norm_name.setdefault(norm_alias, code)
-
-    # Sync renamed codes and unmapped output_alias placeholders inside config/classes/*.toml.
-    if classes_dir is not None and classes_dir.is_dir():
-        for cls_path in sorted(classes_dir.glob("*.toml")):
-            if cls_path.name == "example.toml":
-                continue
-            try:
-                cls_cfg = load_class_config(cls_path)
-            except Exception:
-                continue
-
-            cls_modified = False
-
-            def _rewrite_group(items: list[str]) -> list[str]:
-                nonlocal cls_modified
-                new_items: list[str] = []
-                seen_items: set[str] = set()
-                for item in items:
-                    replacement = item
-                    if item in renamed_codes:
-                        replacement = renamed_codes[item]
-                        cls_modified = True
-                    elif item not in catalog:
-                        item_norm = normalize_match_key(item)
-                        matched_code = incoming_by_norm_name.get(item_norm)
-                        if matched_code and matched_code in catalog:
-                            replacement = matched_code
-                            cls_modified = True
-                            cat_entry = catalog[matched_code]
-                            if (
-                                cat_entry.output_alias is None
-                                and item.strip()
-                                and item.strip() != cat_entry.official_name.strip()
-                            ):
-                                cat_entry.output_alias = item.strip()
-                                cat_entry.aliases = _merge_aliases(cat_entry.aliases, [item.strip()])
-                                changes.append(
-                                    f"Đã gắn output_alias '{item.strip()}' cho mã '{matched_code}' từ cấu hình lớp {cls_cfg.class_key}."
-                                )
-                            if item in cls_cfg.credit_overrides:
-                                ov_credit = cls_cfg.credit_overrides.pop(item)
-                                if cat_entry.credits is None:
-                                    cat_entry.credits = ov_credit
-                                    changes.append(
-                                        f"Đã chuyển Số ĐVHT ({ov_credit}) từ cột mẫu '{item}' sang mã '{matched_code}'."
-                                    )
-                    if replacement not in seen_items:
-                        seen_items.add(replacement)
-                        new_items.append(replacement)
-                return new_items
-
-            cls_cfg.hk1 = _rewrite_group(cls_cfg.hk1)
-            cls_cfg.hk2 = _rewrite_group(cls_cfg.hk2)
-
-            for old_c, new_c in renamed_codes.items():
-                if old_c in cls_cfg.credit_overrides:
-                    val = cls_cfg.credit_overrides.pop(old_c)
-                    cls_cfg.credit_overrides.setdefault(new_c, val)
-                    cls_modified = True
-
-            if cls_modified:
-                save_class_config(cls_path, cls_cfg)
-
-    if changes:
+    if dirty:
         save_courses_catalog(catalog_path, catalog)
     return catalog, changes
 
