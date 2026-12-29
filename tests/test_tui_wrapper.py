@@ -129,20 +129,22 @@ def test_fzf_main_and_sub_headers_and_3layer_keycaps(tmp_path: Path) -> None:
     assert "38;2;178;204;214" in styled_sub
     assert "Danh sách môn học" in styled_sub
 
-    # 3 keys -> strong keycap: KEY_WARN bg (233;199;134) + bold BG_BASE fg (27;31;39) on BG_SURFACE (35;41;52)
+    # 3 keys -> strong keycap: KEY_WARN bg (233;199;134) + bold BG_BASE fg (27;31;39) on lifted HINT_BG (47;56;72)
     styled_strong = style_fzf_hint("↑/↓: chọn lệnh • Enter: thực hiện • Esc: quay lại")
-    assert "48;2;35;41;52" in styled_strong
+    assert "48;2;47;56;72" in styled_strong
     assert "38;2;27;31;39" in styled_strong
     assert "48;2;233;199;134" in styled_strong
+    assert "1;38;2;239;238;236mchọn lệnh" in styled_strong
     assert " ↑/↓ " in styled_strong
     assert " Enter " in styled_strong
     assert " Esc " in styled_strong
 
     # 4+ keys -> subtle keycap: ACCENT_BG bg (66;55;138) + bold KEY_WARN fg (233;199;134) without splitting Alt+↑/↓
     styled_subtle = style_fzf_hint("↑/↓: chọn lệnh • Enter: thực hiện • Alt+↑/↓: đọc mô tả • Esc: quay lại")
-    assert "48;2;35;41;52" in styled_subtle
+    assert "48;2;47;56;72" in styled_subtle
     assert "38;2;233;199;134" in styled_subtle
     assert "48;2;66;55;138" in styled_subtle
+    assert "1;38;2;239;238;236mthực hiện" in styled_subtle
     assert " Alt+↑/↓ " in styled_subtle
 
     fake_res = subprocess.CompletedProcess(args=["fzf"], returncode=0, stdout="a\tItem\n")

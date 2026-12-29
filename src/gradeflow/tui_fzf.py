@@ -20,6 +20,7 @@ from gradeflow.messages import cli as cli_messages
 # MIA16 semantic palette mirrored from assets/palette.txt and scratch/gumtheme.sh.
 MIA16_BG_BASE = "#1b1f27"
 MIA16_BG_SURFACE = "#232934"
+MIA16_HINT_BG = "#2f3848"
 MIA16_BORDER_MUTED = "#4f4e4d"
 MIA16_TEXT_MUTED = "#9b9a98"
 MIA16_TEXT_PRIMARY = "#efeeec"
@@ -95,12 +96,12 @@ def style_fzf_header_title(header: str) -> str:
 
 
 def style_fzf_hint(hint: str, *, mode: str = "auto") -> str:
-    """Render a 3-layer MIA16 keycap guidance bar mirroring scratch/gumtheme.sh.
+    """Render a prominent 3-layer MIA16 keycap guidance bar.
 
-    - Layer 1: BG_SURFACE (#232934) background bar separating controls from data
+    - Layer 1: lifted HINT_BG (#2f3848) bar distinct from BG_BASE (#1b1f27) and BG_SURFACE (#232934)
     - Layer 2: strong keycap (1-3 keys: KEY_WARN bg + bold BG_BASE fg) or
       subtle keycap (4+ keys: ACCENT_BG bg + bold KEY_WARN fg)
-    - Layer 3: HEADER_SUB label, BORDER_ACTIVE colon, BORDER_MUTED dot separators
+    - Layer 3: bold TEXT_PRIMARY (#efeeec) label, HEADER_SUB colon, TEXT_MUTED dot separators
     """
     parts = [segment.strip() for segment in hint.replace("·", "•").split("•") if segment.strip()]
     if not parts:
@@ -110,10 +111,10 @@ def style_fzf_hint(hint: str, *, mode: str = "auto") -> str:
     if resolved_mode == "auto":
         resolved_mode = "strong" if len(parts) <= 3 else "subtle"
 
-    bg_surf = _ansi_bg(MIA16_BG_SURFACE)
-    fg_sub = _ansi_fg(MIA16_HEADER_SUB)
-    fg_colon = _ansi_fg(MIA16_BORDER_ACTIVE)
-    fg_dot = _ansi_fg(MIA16_BORDER_MUTED)
+    bg_hint = _ansi_bg(MIA16_HINT_BG)
+    fg_label = _ansi_fg(MIA16_TEXT_PRIMARY, bold=True)
+    fg_colon = _ansi_fg(MIA16_HEADER_SUB)
+    fg_dot = _ansi_fg(MIA16_TEXT_MUTED)
     if resolved_mode == "subtle":
         key_style = _ansi_badge(MIA16_KEY_WARN, MIA16_ACCENT_BG, bold=True)
     else:
@@ -126,13 +127,13 @@ def style_fzf_hint(hint: str, *, mode: str = "auto") -> str:
             key = key.strip()
             label = label.strip()
             rendered_segments.append(
-                f"{key_style} {key} \033[22m{bg_surf}{fg_colon}:{fg_sub} {label}"
+                f"{key_style} {key} \033[22m{bg_hint}{fg_colon}: {fg_label}{label}\033[22m"
             )
         else:
-            rendered_segments.append(f"{key_style} {part} \033[22m{bg_surf}")
+            rendered_segments.append(f"{key_style} {part} \033[22m{bg_hint}")
 
-    separator = f"{bg_surf}{fg_dot} • "
-    return f"{bg_surf} {separator.join(rendered_segments)}{bg_surf} \033[0m"
+    separator = f"{bg_hint}{fg_dot} • "
+    return f"{bg_hint} {separator.join(rendered_segments)}{bg_hint} \033[0m"
 
 
 def _vendor_os_dir() -> str:
