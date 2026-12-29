@@ -289,7 +289,10 @@ COURSES_DETAIL_PREVIEWS = {
     ),
     "back": "Quay lại danh sách môn học (tương đương nhấn phím Esc).",
 }
-COURSES_NO_COURSES_FOUND = "Chưa tìm thấy môn học nào cho lớp '{class_key}'."
+COURSES_NO_COURSES_FOUND = (
+    "Chưa có danh sách môn học (input_courses) cho lớp '{class_key}'. "
+    "Hãy thêm file bảng điểm vào input/{class_key}/ và chạy import trước."
+)
 COURSES_GLOBAL_NOTICE_TITLE = "LƯU Ý QUAN TRỌNG — CẤU HÌNH DÙNG CHUNG TOÀN HỆ THỐNG (config/courses.toml)"
 COURSES_GLOBAL_NOTICE_LINES = (
     "Thay đổi {setting_label} cho môn {code} ({name})",
@@ -432,6 +435,15 @@ CURRICULUM_SUBMENU_PREVIEWS = {
 CURRICULUM_CONFIRM_PROMPT = "Xác nhận lưu danh sách môn Học kỳ {semester} cho lớp {class_key}?"
 CURRICULUM_RESET_CONFIRM_PROMPT = "Sẽ reset/làm trống danh sách môn học đã chọn cho HK {semester}. Xác nhận thực hiện?"
 CURRICULUM_SAVED = "[Học kỳ] Đã lưu danh sách môn Học kỳ {semester} cho lớp {class_key} ({count} môn)."
-CURRICULUM_NO_COURSES = "Chưa có môn học nào trong config/courses.toml để chọn. Hãy chạy import trước."
+CURRICULUM_NO_COURSES = (
+    "Chưa có danh sách môn học (input_courses) của lớp trong file cấu hình lớp. "
+    "Hãy thêm file bảng điểm vào input/ và chạy import trước."
+)
+CLASS_INPUT_COURSES_PRUNED_TITLE = "ĐÃ LOẠI BỎ MÔN KHÔNG CÒN TRONG INPUT CỦA LỚP"
+CLASS_INPUT_COURSES_PRUNED_LINES = (
+    "Các môn sau đã nằm trong HK1/HK2 của lớp {class_key} nhưng không còn trong thư mục input/:",
+    "{items}",
+    "Hệ thống đã tự động loại bỏ các môn này khỏi danh sách HK1/HK2 trong config/classes/{class_key}.toml.",
+)
 CURRICULUM_OVERLAP_ERROR = "Lỗi cấu hình học kỳ: các mã môn sau bị trùng giữa HK1 và HK2: {codes}."
 CURRICULUM_CANCELLED_CONFIRM = "Đã hủy — không lưu thay đổi cấu hình học kỳ."

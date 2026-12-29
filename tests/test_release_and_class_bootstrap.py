@@ -193,7 +193,9 @@ def test_handle_import_auto_creates_missing_class_config_and_preserves_existing(
     assert rc2 == 0
     reloaded = load_class_config(class_cfg_path)
     assert reloaded.display_title == "Custom Title"
-    assert reloaded.hk1 == ["CUSTOM"]
+    # input_courses syncs to actual input/ files and prunes stale 'CUSTOM' from hk1.
+    assert reloaded.input_courses == ["NUM01", "PF01"]
+    assert reloaded.hk1 == []
 
 
 def test_handle_export_auto_creates_missing_class_config_from_db(tmp_path: Path) -> None:

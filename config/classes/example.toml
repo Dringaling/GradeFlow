@@ -9,6 +9,8 @@ hk2_header = "TBC Kỳ 2"
 year_header = "Cả năm"
 
 [curriculum]
+# Danh sách các mã môn học đang có trong input/<class_key>/ (tự đồng bộ khi import).
+input_courses = ["MON01", "MON02", "MON03"]
 # Phân bổ môn theo kỳ và thứ tự cột (có thể chỉnh nhanh ở mục 7 trên menu).
 # Các môn pass_fail (không tính TBC) được tự động nhận diện ở runtime từ config/courses.toml.
 hk1 = ["MON01", "MON02"]

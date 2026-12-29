@@ -42,7 +42,7 @@ def test_build_themed_env_includes_mia16_colors() -> None:
     assert "FZF_DEFAULT_OPTS" in env
     opts = env["FZF_DEFAULT_OPTS"]
     for token in (
-        "bg:#0e0d0d",
+        "bg:#1b1f27",
         "bg+:#232934",
         "hl:#e9c786",
         "header:#b2ccd6",
@@ -51,7 +51,7 @@ def test_build_themed_env_includes_mia16_colors() -> None:
         "separator:#4f4e4d",
         "label:#b2ccd6",
         "query:#efeeec",
-        "gutter:#0e0d0d",
+        "gutter:#1b1f27",
         "pointer:#cb66b8",
         "marker:#cb66b8",
         "spinner:#cb66b8",
@@ -129,10 +129,10 @@ def test_fzf_main_and_sub_headers_and_3layer_keycaps(tmp_path: Path) -> None:
     assert "38;2;178;204;214" in styled_sub
     assert "Danh sách môn học" in styled_sub
 
-    # 3 keys -> strong keycap: KEY_WARN bg (233;199;134) + bold BG_BASE fg (14;13;13) on BG_SURFACE (35;41;52)
+    # 3 keys -> strong keycap: KEY_WARN bg (233;199;134) + bold BG_BASE fg (27;31;39) on BG_SURFACE (35;41;52)
     styled_strong = style_fzf_hint("↑/↓: chọn lệnh • Enter: thực hiện • Esc: quay lại")
     assert "48;2;35;41;52" in styled_strong
-    assert "38;2;14;13;13" in styled_strong
+    assert "38;2;27;31;39" in styled_strong
     assert "48;2;233;199;134" in styled_strong
     assert " ↑/↓ " in styled_strong
     assert " Enter " in styled_strong
@@ -164,6 +164,7 @@ def test_fzf_main_and_sub_headers_and_3layer_keycaps(tmp_path: Path) -> None:
         assert "38;2;239;238;236" in hdr_one
         assert " Alt+↑/↓ " in hdr_one
         assert "\n\n" in hdr_one  # blank line separating header and prominent hint bar
+        assert hdr_one.endswith("\n")  # blank line separating hint bar and menu items
 
         fzf_select_multi(["a\tItem"], header="Chọn môn HK1", tall=True, root_dir=tmp_path)
         cmd_multi = mock_run.call_args[0][0]

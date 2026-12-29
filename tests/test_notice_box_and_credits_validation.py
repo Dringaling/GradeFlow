@@ -35,7 +35,12 @@ def _setup_workspace(tmp_path: Path, courses: dict[str, CourseEntry]) -> Path:
     save_courses_catalog(tmp_path / "config" / "courses.toml", courses)
     save_class_config(
         tmp_path / "config" / "classes" / "PHCNK3.toml",
-        ClassConfig(class_key="PHCNK3", hk1=list(courses.keys()), hk2=[]),
+        ClassConfig(
+            class_key="PHCNK3",
+            hk1=list(courses.keys()),
+            hk2=[],
+            input_courses=list(courses.keys()),
+        ),
     )
     return tmp_path
 

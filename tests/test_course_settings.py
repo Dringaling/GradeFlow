@@ -290,7 +290,7 @@ def _prepare_cli_workspace(tmp_path: Path) -> Path:
     )
     save_class_config(
         tmp_path / "config" / "classes" / "TEST1.toml",
-        ClassConfig(class_key="TEST1", hk1=["MON_A"], hk2=[]),
+        ClassConfig(class_key="TEST1", hk1=["MON_A"], hk2=[], input_courses=["MON_A"]),
     )
     return tmp_path
 
@@ -345,10 +345,10 @@ def test_cli_courses_interactive_menu_with_back_options(tmp_path: Path, monkeypa
         rc = main(["courses", "TEST1"])
 
     assert rc == 0
-    # Course list includes union (MON_A, MON_DB) and an explicit back option.
+    # Course list is strictly scoped to input_courses (MON_A only; DB-only MON_DB excluded) plus explicit back option.
     first_menu_text = "\n".join(seen_menus[0])
     assert "MON_A" in first_menu_text
-    assert "MON_DB" in first_menu_text
+    assert "MON_DB" not in first_menu_text
     assert "back\t" in first_menu_text
     # Every submenu includes an explicit back option.
     for menu in seen_menus:

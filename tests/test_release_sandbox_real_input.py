@@ -102,7 +102,7 @@ def test_real_input_sandbox_skips_when_no_real_classes_available(tmp_path: Path)
             pytest.skip("Không có thư mục lớp thật nào trong input/ — bỏ qua sandbox test.")
 
 
-def test_clean_install_sandbox_runs_on_available_real_inputs() -> None:
+def test_clean_install_sandbox_runs_on_available_real_inputs(capsys: pytest.CaptureFixture[str]) -> None:
     """Copy available real input/ classes into a clean-install sandbox, run pipeline, and verify cleanup."""
     real_classes = discover_real_input_classes(REPO_ROOT / "input")
     if not real_classes:
@@ -121,16 +121,19 @@ def test_clean_install_sandbox_runs_on_available_real_inputs() -> None:
             has_example_xlsx = example_dir.is_dir() and any(
                 p.is_file() and not is_temp_office_file(p) for p in example_dir.glob("*.xlsx")
             )
+            example_skipped = False
             if has_example_xlsx:
+                capsys.readouterr()
                 assert handle_extract_example(class_key=class_key, root_dir=sb, auto_yes=True) == 0
+                example_skipped = "BỎ QUA FILE BÁO CÁO MẪU" in capsys.readouterr().out
 
             assert handle_check(class_key=class_key, root_dir=sb, prompt_override=False) == 0
 
             catalog = load_courses_catalog(sb / "config" / "courses.toml")
-            if has_example_xlsx and "LANG01" in catalog:
+            if has_example_xlsx and not example_skipped and "LANG01" in catalog:
                 assert catalog["LANG01"].credits == 3.0
                 assert catalog["LANG01"].output_alias == "Ngoại ngữ 1"
-            if has_example_xlsx and "PHYL00" in catalog:
+            if has_example_xlsx and not example_skipped and "PHYL00" in catalog:
                 assert catalog["PHYL00"].credits == 3.0
                 assert catalog["PHYL00"].output_alias == "Triết học"
 

@@ -266,7 +266,12 @@ def test_curriculum_interactive_cross_hides_semesters_preserves_order_clears_and
     )
     save_class_config(
         tmp_path / "config" / "classes" / "PHCNK3.toml",
-        ClassConfig(class_key="PHCNK3", hk1=["LANG01", "MILI01"], hk2=["IT01"]),
+        ClassConfig(
+            class_key="PHCNK3",
+            hk1=["LANG01", "MILI01"],
+            hk2=["IT01"],
+            input_courses=["LANG01", "MILI01", "PHYL00", "IT01"],
+        ),
     )
 
     # Check confirmation table formatting (2 columns, aligned, truncated with ellipsis for long name)

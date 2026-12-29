@@ -323,7 +323,7 @@ def test_courses_cli_and_tui_edit_credits_and_output_alias(
     )
     save_class_config(
         tmp_path / "config" / "classes" / "PHCNK3.toml",
-        ClassConfig(class_key="PHCNK3", hk1=["MILI01"], hk2=[]),
+        ClassConfig(class_key="PHCNK3", hk1=["MILI01"], hk2=[], input_courses=["MILI01"]),
     )
     monkeypatch.chdir(tmp_path)
 
@@ -399,7 +399,10 @@ def test_class_placeholder_columns_render_and_promote_on_import(tmp_path: Path) 
     assert handle_import(class_key="XNTEST", root_dir=tmp_path) == 0
 
     cls_cfg = load_class_config(tmp_path / "config" / "classes" / "XNTEST.toml")
-    assert cls_cfg.hk1 == ["PHYL00", "LANG01", "An toàn PXN"]
+    # Placeholder 'Ngoại ngữ 1' promoted to 'LANG01', while stale entries absent from input/ are pruned.
+    assert cls_cfg.input_courses == ["LANG01"]
+    assert cls_cfg.hk1 == ["LANG01"]
+    assert cls_cfg.hk2 == []
     assert "Ngoại ngữ 1" not in cls_cfg.credit_overrides
     cat = load_courses_catalog(tmp_path / "config" / "courses.toml")
     assert cat["LANG01"].credits == 3.0
@@ -422,7 +425,12 @@ def test_interactive_extract_prompts_for_missing_credits_or_pass_fail(tmp_path: 
     )
     save_class_config(
         tmp_path / "config" / "classes" / "PHCNK3.toml",
-        ClassConfig(class_key="PHCNK3", hk1=["LANG01", "MILI01"], hk2=[]),
+        ClassConfig(
+            class_key="PHCNK3",
+            hk1=["LANG01", "MILI01"],
+            hk2=[],
+            input_courses=["LANG01", "MILI01"],
+        ),
     )
     ex_dir = tmp_path / "input" / "PHCNK3" / "output_example"
     ex_dir.mkdir(parents=True)

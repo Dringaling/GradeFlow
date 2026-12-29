@@ -112,10 +112,11 @@ def test_inline_preview_roundtrip_and_fzf_multi_preview_flags(tmp_path: Path) ->
     bind_values = [cmd[i + 1] for i, tok in enumerate(cmd) if tok == "--bind"]
     assert any("load:pos(1)+select+pos(1)" in b for b in bind_values)
     assert any("alt-up:preview-up" in b and "alt-down:preview-down" in b for b in bind_values)
-    # Column header sits on the very last line of --header, right above the items.
+    # Column header sits on the very last line of --header, separated from hint bar by 1 blank line.
     header_lines = cmd[cmd.index("--header") + 1].splitlines()
     assert header_lines[-1] == col_hdr
-    assert "Alt+↑/↓" in header_lines[-2]
+    assert header_lines[-2] == ""
+    assert "Alt+↑/↓" in header_lines[-3]
 
 
 def test_curriculum_picker_displays_three_aligned_columns_header_and_full_name_preview(tmp_path: Path) -> None:
@@ -137,7 +138,12 @@ def test_curriculum_picker_displays_three_aligned_columns_header_and_full_name_p
     )
     save_class_config(
         tmp_path / "config" / "classes" / "PHCNK3.toml",
-        ClassConfig(class_key="PHCNK3", hk1=["PHCN01"], hk2=[]),
+        ClassConfig(
+            class_key="PHCNK3",
+            hk1=["PHCN01"],
+            hk2=[],
+            input_courses=["PHCN01", "PHCN02", "MILI01"],
+        ),
     )
 
     submenu_choices = iter(["hk1\t", "back\t"])
@@ -200,7 +206,12 @@ def test_courses_menu_displays_five_aligned_columns_36char_name_and_full_preview
     )
     save_class_config(
         tmp_path / "config" / "classes" / "PHCNK3.toml",
-        ClassConfig(class_key="PHCNK3", hk1=["VLTL01", "VLTL02", "MILI01"], hk2=[]),
+        ClassConfig(
+            class_key="PHCNK3",
+            hk1=["VLTL01", "VLTL02", "MILI01"],
+            hk2=[],
+            input_courses=["VLTL01", "VLTL02", "MILI01"],
+        ),
     )
 
     captured_one: list[dict] = []

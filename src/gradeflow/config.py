@@ -129,6 +129,7 @@ class ClassConfig:
     year_header: str = "Cả năm"
     hk1: list[str] = field(default_factory=list)
     hk2: list[str] = field(default_factory=list)
+    input_courses: list[str] = field(default_factory=list)
     credit_overrides: dict[str, float] = field(default_factory=dict)
 
 
@@ -382,6 +383,7 @@ def load_class_config(class_config_path: Path) -> ClassConfig:
 
     hk1 = [str(code) for code in curriculum.get("hk1", [])]
     hk2 = [str(code) for code in curriculum.get("hk2", [])]
+    input_courses = [str(code) for code in curriculum.get("input_courses", [])]
     has_legacy_no_gpa = "no_gpa" in curriculum
     if has_legacy_no_gpa:
         legacy_no_gpa = [str(code) for code in curriculum.get("no_gpa", [])]
@@ -403,6 +405,7 @@ def load_class_config(class_config_path: Path) -> ClassConfig:
         year_header=str(meta.get("year_header", "Cả năm")),
         hk1=hk1,
         hk2=hk2,
+        input_courses=input_courses,
         credit_overrides=credit_overrides,
     )
     if has_legacy_no_gpa:
@@ -438,6 +441,7 @@ def save_class_config(class_config_path: Path, class_config: ClassConfig) -> Non
             "year_header": class_config.year_header,
         },
         "curriculum": {
+            "input_courses": list(class_config.input_courses),
             "hk1": list(class_config.hk1),
             "hk2": list(class_config.hk2),
         },
@@ -481,6 +485,7 @@ def ensure_class_config(
         year_header="Cả năm",
         hk1=hk1,
         hk2=[],
+        input_courses=list(hk1),
         credit_overrides={},
     )
     save_class_config(class_config_path, created_cfg)
@@ -517,6 +522,39 @@ def update_class_curriculum(
         cfg.hk1 = [c for c in cfg.hk1 if c not in hk2_set]
     save_class_config(class_config_path, cfg)
     return cfg
+
+
+def sync_class_input_courses(
+    class_config_path: Path,
+    class_key: str,
+    input_courses: list[str],
+) -> tuple[ClassConfig, list[str]]:
+    """Replace input_courses in classes/<class_key>.toml and prune hk1/hk2 to match.
+
+    Returns (updated_config, removed_from_curriculum_codes).
+    """
+    cfg, _ = ensure_class_config(class_config_path, class_key)
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for code in input_courses:
+        cleaned = str(code).strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            deduped.append(cleaned)
+
+    allowed = set(deduped)
+    removed: list[str] = []
+    seen_removed: set[str] = set()
+    for code in [*cfg.hk1, *cfg.hk2]:
+        if code not in allowed and code not in seen_removed:
+            seen_removed.add(code)
+            removed.append(code)
+
+    cfg.input_courses = deduped
+    cfg.hk1 = [c for c in cfg.hk1 if c in allowed]
+    cfg.hk2 = [c for c in cfg.hk2 if c in allowed]
+    save_class_config(class_config_path, cfg)
+    return cfg, removed
 
 
 def ensure_local_configs(root_dir: Path) -> list[Path]:

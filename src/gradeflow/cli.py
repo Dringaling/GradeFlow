@@ -20,6 +20,7 @@ from gradeflow.config import (
     load_rules_config,
     resolve_db_path,
     save_courses_catalog,
+    sync_class_input_courses,
     update_class_curriculum,
     update_course_settings,
     update_ungraded_policy,
@@ -385,6 +386,7 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
             return 0
         summary = apply_import_plan(conn, resolved)
         class_cfg_path = base_dir / rules.paths.classes_dir / f"{class_key}.toml"
+        input_course_codes = [sheet.course_code for sheet in parsed_sheets]
         if not class_cfg_path.exists():
             course_pairs: list[tuple[str, str]] = []
             for sheet in parsed_sheets:
@@ -399,6 +401,12 @@ def handle_import(*, class_key: str, root_dir: Path | None = None) -> int:
                     f"  [Cấu hình lớp] Đã tự tạo '{class_cfg_path.name}' "
                     f"(bạn có thể chỉnh nhóm hk1/hk2 trong {rules.paths.classes_dir}/{class_key}.toml)."
                 )
+        else:
+            _cfg, removed_codes = sync_class_input_courses(
+                class_cfg_path, class_key, input_course_codes
+            )
+            if removed_codes:
+                _print_pruned_courses_notice(class_key, removed_codes)
         print(
             importer_messages.IMPORT_SUMMARY.format(
                 class_key=class_key,
@@ -1029,37 +1037,67 @@ def _format_threshold_label(pass_threshold: float | None, default_threshold: flo
     return cli_messages.COURSES_THRESHOLD_CUSTOM_LABEL.format(value=f"{pass_threshold:.1f}")
 
 
+def _print_pruned_courses_notice(class_key: str, removed_codes: list[str]) -> None:
+    """Print a prominent MIA16 notice box listing stale courses pruned from hk1/hk2."""
+    if not removed_codes:
+        return
+    lines = [
+        cli_messages.CLASS_INPUT_COURSES_PRUNED_LINES[0].format(class_key=class_key),
+        cli_messages.CLASS_INPUT_COURSES_PRUNED_LINES[1].format(items=", ".join(removed_codes)),
+        cli_messages.CLASS_INPUT_COURSES_PRUNED_LINES[2].format(class_key=class_key),
+    ]
+    print_notice_box(lines, title=cli_messages.CLASS_INPUT_COURSES_PRUNED_TITLE, tone="warn")
+
+
+def _ensure_class_input_courses(root_dir: Path, rules, class_key: str) -> ClassConfig:
+    """Ensure {class}.toml carries input_courses; auto-scan input/ if missing, and prune stale hk1/hk2."""
+    class_cfg_path = root_dir / rules.paths.classes_dir / f"{class_key}.toml"
+    cls_cfg, _ = ensure_class_config(class_cfg_path, class_key)
+    if not cls_cfg.input_courses:
+        class_input_dir = root_dir / rules.paths.input_dir / class_key
+        sheet_paths = _list_class_score_sheets(class_input_dir)
+        if sheet_paths:
+            parsed_codes = [
+                parse_score_sheet(
+                    p,
+                    verify_component_formula=rules.parsing.verify_component_formula,
+                    score_decimals=rules.parsing.score_decimals,
+                ).course_code
+                for p in sheet_paths
+            ]
+            cls_cfg, removed = sync_class_input_courses(class_cfg_path, class_key, parsed_codes)
+            _print_pruned_courses_notice(class_key, removed)
+    else:
+        allowed = set(cls_cfg.input_courses)
+        if any(c not in allowed for c in [*cls_cfg.hk1, *cls_cfg.hk2]):
+            cls_cfg, removed = sync_class_input_courses(
+                class_cfg_path, class_key, cls_cfg.input_courses
+            )
+            _print_pruned_courses_notice(class_key, removed)
+    return cls_cfg
+
+
 def _load_class_courses_union(root_dir: Path, rules, class_key: str) -> list[tuple[str, str]]:
-    """Return ordered (course_code, display_name) union of class TOML and SQLite DB courses."""
+    """Return ordered (course_code, display_name) scoped strictly to the class's input_courses."""
+    cls_cfg = _ensure_class_input_courses(root_dir, rules, class_key)
+    if not cls_cfg.input_courses:
+        return []
+
     catalog_path = root_dir / rules.paths.courses_catalog
     catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
 
-    ordered_codes: list[str] = []
-    seen: set[str] = set()
     db_names: dict[str, str] = {}
-
-    class_cfg_path = root_dir / rules.paths.classes_dir / f"{class_key}.toml"
-    if class_cfg_path.exists():
-        class_cfg = load_class_config(class_cfg_path)
-        for code in [*class_cfg.hk1, *class_cfg.hk2]:
-            if code not in seen:
-                seen.add(code)
-                ordered_codes.append(code)
-
     db_path = resolve_db_path(rules, class_key, root_dir=root_dir)
     if db_path.exists():
         conn = connect_database(db_path)
         try:
-            for code, row in sorted(list_courses(conn).items()):
+            for code, row in list_courses(conn).items():
                 db_names[code] = str(row["display_name"] or code)
-                if code not in seen:
-                    seen.add(code)
-                    ordered_codes.append(code)
         finally:
             conn.close()
 
     result: list[tuple[str, str]] = []
-    for code in ordered_codes:
+    for code in cls_cfg.input_courses:
         if code in catalog:
             name = catalog[code].display_name
         elif code in db_names:
@@ -1390,36 +1428,46 @@ def _format_curriculum_confirm_table(
 
 
 def _load_all_known_courses(root_dir: Path, rules, class_key: str) -> tuple[dict[str, str], dict[str, str]]:
-    """Return (name_by_code, score_type_by_code) merged from courses.toml, class config, and class DB."""
+    """Return (name_by_code, score_type_by_code) scoped strictly to the class's input_courses."""
+    cls_cfg = _ensure_class_input_courses(root_dir, rules, class_key)
+    if not cls_cfg.input_courses:
+        return {}, {}
+
     catalog_path = root_dir / rules.paths.courses_catalog
     catalog = load_courses_catalog(catalog_path) if catalog_path.exists() else {}
 
-    name_by_code: dict[str, str] = {}
-    type_by_code: dict[str, str] = {}
-
-    for code, entry in catalog.items():
-        if entry.output_alias and entry.output_alias.strip() and entry.output_alias.strip() != entry.official_name.strip():
-            name_by_code[code] = f"{entry.official_name} ({entry.output_alias})"
-        else:
-            name_by_code[code] = entry.official_name or entry.display_name or code
-        type_by_code[code] = entry.score_type
-
+    db_rows: dict[str, tuple[str, str]] = {}
     db_path = resolve_db_path(rules, class_key, root_dir=root_dir)
     if db_path.exists():
         conn = connect_database(db_path)
         try:
             for code, row in list_courses(conn).items():
-                name_by_code.setdefault(code, str(row["official_name"] or row["display_name"] or code))
-                type_by_code.setdefault(code, str(row["score_type"] or "numeric"))
+                db_rows[code] = (
+                    str(row["official_name"] or row["display_name"] or code),
+                    str(row["score_type"] or "numeric"),
+                )
         finally:
             conn.close()
 
-    class_cfg_path = root_dir / rules.paths.classes_dir / f"{class_key}.toml"
-    if class_cfg_path.exists():
-        cls_cfg = load_class_config(class_cfg_path)
-        for code in [*cls_cfg.hk1, *cls_cfg.hk2]:
-            name_by_code.setdefault(code, code)
-            type_by_code.setdefault(code, "numeric")
+    name_by_code: dict[str, str] = {}
+    type_by_code: dict[str, str] = {}
+    for code in cls_cfg.input_courses:
+        if code in catalog:
+            entry = catalog[code]
+            if (
+                entry.output_alias
+                and entry.output_alias.strip()
+                and entry.output_alias.strip() != entry.official_name.strip()
+            ):
+                name_by_code[code] = f"{entry.official_name} ({entry.output_alias})"
+            else:
+                name_by_code[code] = entry.official_name or entry.display_name or code
+            type_by_code[code] = entry.score_type
+        elif code in db_rows:
+            name_by_code[code], type_by_code[code] = db_rows[code]
+        else:
+            name_by_code[code] = code
+            type_by_code[code] = "numeric"
 
     return name_by_code, type_by_code
 

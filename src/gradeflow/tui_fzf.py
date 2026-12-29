@@ -18,7 +18,7 @@ from gradeflow.errors import CliDependencyError, UserCancelledError
 from gradeflow.messages import cli as cli_messages
 
 # MIA16 semantic palette mirrored from assets/palette.txt and scratch/gumtheme.sh.
-MIA16_BG_BASE = "#0e0d0d"
+MIA16_BG_BASE = "#1b1f27"
 MIA16_BG_SURFACE = "#232934"
 MIA16_BORDER_MUTED = "#4f4e4d"
 MIA16_TEXT_MUTED = "#9b9a98"
@@ -400,6 +400,7 @@ def _compose_fzf_header(
         parts.append(styled_header)
         parts.append("")
     parts.append(styled_hint)
+    parts.append("")
     if column_header:
         parts.append(column_header)
     return "\n".join(parts)
