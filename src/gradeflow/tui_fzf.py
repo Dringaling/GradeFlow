@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import tomllib
 import unicodedata
 
 from gradeflow.errors import CliDependencyError, UserCancelledError
@@ -409,6 +410,23 @@ def _compose_fzf_header(
     return "\n".join(parts)
 
 
+DEFAULT_FZF_HEIGHT = "50%"
+
+
+def resolve_fzf_height(root_dir: Path | None = None) -> str:
+    """Read [tui].fzf_height from config/rules.toml, falling back to DEFAULT_FZF_HEIGHT."""
+    base_dir = root_dir if root_dir is not None else Path.cwd()
+    rules_path = base_dir / "config" / "rules.toml"
+    if not rules_path.is_file():
+        return DEFAULT_FZF_HEIGHT
+    try:
+        data = tomllib.loads(rules_path.read_bytes().decode("utf-8"))
+        value = str(data.get("tui", {}).get("fzf_height", "")).strip()
+        return value or DEFAULT_FZF_HEIGHT
+    except Exception:
+        return DEFAULT_FZF_HEIGHT
+
+
 def _build_fzf_select_one_cmd(
     fzf_bin: Path,
     items: list[str],
@@ -420,6 +438,7 @@ def _build_fzf_select_one_cmd(
     preview_cmd: str | None,
     preview_window: str = "right:52%:wrap",
     tall: bool = False,
+    root_dir: Path | None = None,
 ) -> list[str]:
     """Construct the fzf CLI argument list for single-select pickers."""
     cmd = [
@@ -430,16 +449,17 @@ def _build_fzf_select_one_cmd(
         "--layout=reverse",
         "--border=rounded",
     ]
+    fzf_height = resolve_fzf_height(root_dir)
     if preview_cmd:
         cmd.extend(
             [
-                "--height=85%",
+                f"--height={fzf_height}",
                 "--min-height=22",
                 "--bind=alt-up:preview-up,alt-down:preview-down",
             ]
         )
     elif tall:
-        cmd.extend(["--height=85%", "--min-height=22"])
+        cmd.extend([f"--height={fzf_height}", "--min-height=22"])
     else:
         cmd.append("--height=~14")
     _append_tab_delimiter_flags(cmd, items)
@@ -494,6 +514,7 @@ def fzf_select_one(
         preview_cmd=preview_cmd,
         preview_window=preview_window,
         tall=tall,
+        root_dir=root_dir,
     )
 
     result = subprocess.run(
@@ -529,6 +550,7 @@ def fzf_select_one_live(
         prompt=prompt,
         header=header,
         preview_cmd=preview_cmd,
+        root_dir=root_dir,
     )
     proc = subprocess.Popen(
         cmd,
@@ -639,7 +661,7 @@ def fzf_select_multi(
         "--border=rounded",
     ]
     if tall or preview_cmd:
-        cmd.extend(["--height=85%", "--min-height=22"])
+        cmd.extend([f"--height={resolve_fzf_height(root_dir)}", "--min-height=22"])
     else:
         cmd.append("--height=~14")
     _append_tab_delimiter_flags(cmd, items)

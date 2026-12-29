@@ -106,7 +106,8 @@ def test_inline_preview_roundtrip_and_fzf_multi_preview_flags(tmp_path: Path) ->
     assert "--nth" in cmd and cmd[cmd.index("--nth") + 1] == "1,2"
     assert "--preview" in cmd
     assert "--preview-window=down:6:wrap" in cmd
-    assert "--height=85%" in cmd
+    from gradeflow.tui_fzf import resolve_fzf_height
+    assert f"--height={resolve_fzf_height(tmp_path)}" in cmd
     assert "--min-height=22" in cmd
     # Both preselect load bind and preview scroll bind are present.
     bind_values = [cmd[i + 1] for i, tok in enumerate(cmd) if tok == "--bind"]
@@ -267,5 +268,6 @@ def test_fzf_select_one_preserves_legacy_two_field_and_default_height(tmp_path: 
 
         fzf_select_one(["k\tLabel"], header="Tall", tall=True, root_dir=tmp_path)
         cmd_tall = mock_run.call_args[0][0]
-        assert "--height=85%" in cmd_tall
+        from gradeflow.tui_fzf import resolve_fzf_height
+        assert f"--height={resolve_fzf_height(tmp_path)}" in cmd_tall
         assert "--min-height=22" in cmd_tall

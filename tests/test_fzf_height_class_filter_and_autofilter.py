@@ -19,17 +19,27 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_fzf_preview_uses_fixed_85_percent_height_without_tilde(tmp_path: Path) -> None:
-    """Preview-enabled fzf uses fixed --height=85% (no ~) so preview pane does not shrink to row count."""
+    """Preview-enabled fzf uses fixed --height from rules.toml (no ~) so preview pane does not shrink."""
+    from gradeflow.tui_fzf import resolve_fzf_height
+
     fake_res = MagicMock(returncode=0, stdout="opt\tLabel\n")
     with (
         patch("gradeflow.tui_fzf.resolve_binary_path", return_value=tmp_path / "fzf"),
         patch("gradeflow.tui_fzf.subprocess.run", return_value=fake_res) as mock_run,
     ):
+        expected_height = resolve_fzf_height(tmp_path)
         fzf_select_one(["opt\tLabel"], header="Menu", preview_cmd="echo ok", root_dir=tmp_path)
         cmd_preview = mock_run.call_args[0][0]
-        assert "--height=85%" in cmd_preview
-        assert "--height=~85%" not in cmd_preview
+        assert f"--height={expected_height}" in cmd_preview
+        assert f"--height=~{expected_height}" not in cmd_preview
         assert "--min-height=22" in cmd_preview
+
+        # Custom rules.toml override is respected dynamically.
+        (tmp_path / "config").mkdir(exist_ok=True)
+        (tmp_path / "config" / "rules.toml").write_text('[tui]\nfzf_height = "65%"\n', encoding="utf-8")
+        fzf_select_one(["opt\tLabel"], header="Menu", preview_cmd="echo ok", root_dir=tmp_path)
+        cmd_custom = mock_run.call_args[0][0]
+        assert "--height=65%" in cmd_custom
 
         fzf_select_one(["opt\tLabel"], header="Chọn lớp", root_dir=tmp_path)
         cmd_plain = mock_run.call_args[0][0]

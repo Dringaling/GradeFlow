@@ -89,6 +89,13 @@ class OutputConfig:
 
 
 @dataclass(frozen=True)
+class TuiConfig:
+    """Interactive TUI display settings configured in rules.toml."""
+
+    fzf_height: str = "50%"
+
+
+@dataclass(frozen=True)
 class RulesConfig:
     """Top-level configuration parsed from config/rules.toml."""
 
@@ -98,6 +105,7 @@ class RulesConfig:
     history_column: HistoryColumnConfig
     gpa: GpaConfig
     output: OutputConfig
+    tui: TuiConfig = field(default_factory=TuiConfig)
 
 
 @dataclass
@@ -194,6 +202,7 @@ def load_rules_config(rules_path: Path) -> RulesConfig:
     history_raw = data.get("history_column", {})
     gpa_raw = data.get("gpa", {})
     output_raw = data.get("output", {})
+    tui_raw = data.get("tui", {})
 
     db_path_pattern = str(paths_raw.get("db_path", "data/{class_key}/grades.db"))
     filename_pattern = str(output_raw.get("filename_pattern", "{class_key}_{date}_{count:02d}.xlsx"))
@@ -260,6 +269,9 @@ def load_rules_config(rules_path: Path) -> RulesConfig:
             sheet_name_pattern=sheet_name_pattern,
             include_audit_sheet=bool(output_raw.get("include_audit_sheet", True)),
             sort_students_by=list(output_raw.get("sort_students_by", ["group_no", "full_name", "student_id"])),
+        ),
+        tui=TuiConfig(
+            fzf_height=str(tui_raw.get("fzf_height", "50%")).strip() or "50%",
         ),
     )
 

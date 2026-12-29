@@ -65,7 +65,8 @@ def test_fzf_uses_wider_taller_layout_when_preview_enabled(tmp_path: Path) -> No
 
         fzf_select_one(["a"], preview_cmd="echo ok", root_dir=tmp_path)
         cmd_with_preview = mock_run.call_args[0][0]
-        assert "--height=85%" in cmd_with_preview
+        from gradeflow.tui_fzf import resolve_fzf_height
+        assert f"--height={resolve_fzf_height(tmp_path)}" in cmd_with_preview
         assert "--min-height=22" in cmd_with_preview
         assert "--preview-window=right:52%:wrap" in cmd_with_preview
 

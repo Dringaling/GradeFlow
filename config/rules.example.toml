@@ -45,3 +45,6 @@ filename_pattern = "{class_key}_{date}_{count:02d}.xlsx" # date=YYYYMMDD, count 
 sheet_name_pattern = "{class_key}"
 include_audit_sheet = true            # Thêm sheet "Kiem_tra" ghi cảnh báo, 'K', trùng lần thi
 sort_students_by = ["group_no", "full_name", "student_id"]
+
+[tui]
+fzf_height = "50%"                    # Chiều cao khung fzf khi có preview hoặc chế độ tall (vd: "50%", "65%", "85%")

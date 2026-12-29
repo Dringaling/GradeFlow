@@ -234,7 +234,8 @@ def test_fzf_select_multi_passes_load_preselect_bind_delimiter_and_header_guide(
     assert "--multi" in cmd
     assert "--delimiter" in cmd and "\t" in cmd
     assert "--with-nth" in cmd and "2.." in cmd
-    assert "--height=85%" in cmd
+    from gradeflow.tui_fzf import resolve_fzf_height
+    assert f"--height={resolve_fzf_height(tmp_path)}" in cmd
     assert "--min-height=22" in cmd
     assert "--bind" in cmd
     bind_val = cmd[cmd.index("--bind") + 1]
